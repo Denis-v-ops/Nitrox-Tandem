@@ -19,8 +19,9 @@ namespace NitroxClient.GameLogic.Helper;
 /// </summary>
 public static class BatteryChildEntityHelper
 {
-    private static readonly Lazy<Entities> entities = new (() => NitroxServiceLocator.LocateService<Entities>());
-    private static readonly Lazy<EntityMetadataManager> defaultMetadataManager = new (() => NitroxServiceLocator.LocateService<EntityMetadataManager>());
+    // Per session (the cache is cleared when a session's scope ends): a static Lazy kept the first session's instances
+    private static Entities entities => NitroxServiceLocator.Cache<Entities>.Value;
+    private static EntityMetadataManager defaultMetadataManager => NitroxServiceLocator.Cache<EntityMetadataManager>.Value;
 
     /// <summary>
     /// Tracks installed batteries as soon as they're known (spawn dispatched), keyed by the owning entity's id and the
@@ -42,7 +43,7 @@ public static class BatteryChildEntityHelper
     /// </summary>
     public static void TryPopulateInstalledBattery(GameObject gameObject, List<Entity> toPopulate, NitroxId parentId, bool allowDefaultBattery = true)
     {
-        TryPopulateInstalledBattery(gameObject, toPopulate, parentId, defaultMetadataManager.Value, allowDefaultBattery);
+        TryPopulateInstalledBattery(gameObject, toPopulate, parentId, defaultMetadataManager, allowDefaultBattery);
     }
 
     public static void TryPopulateInstalledBattery(GameObject gameObject, List<Entity> toPopulate, NitroxId parentId, EntityMetadataManager entityMetadataManager, bool allowDefaultBattery = true)
@@ -56,7 +57,7 @@ public static class BatteryChildEntityHelper
     /// <remarks>Used to unconditionally populate a fresh default battery for a given EnergyMixin, e.g. a cyclops BatterySource during vehicle construction.</remarks>
     public static void PopulateInstalledBattery(EnergyMixin energyMixin, List<Entity> toPopulate, NitroxId parentId)
     {
-        PopulateInstalledBatteryInternal(energyMixin, toPopulate, parentId, defaultMetadataManager.Value, allowDefaultBattery: true);
+        PopulateInstalledBatteryInternal(energyMixin, toPopulate, parentId, defaultMetadataManager, allowDefaultBattery: true);
     }
 
     private static void PopulateInstalledBatteryInternal(EnergyMixin energyMixin, List<Entity> toPopulate, NitroxId parentId, EntityMetadataManager entityMetadataManager, bool allowDefaultBattery)
@@ -90,7 +91,7 @@ public static class BatteryChildEntityHelper
         InstalledBatteryEntity installedBattery = new(componentIndex, new NitroxId(), energyMixin.defaultBattery.ToDto(), null, parentId, []);
         toPopulate.Add(installedBattery);
 
-        CoroutineHost.StartCoroutine(entities.Value.SpawnEntityAsync(installedBattery));
+        CoroutineHost.StartCoroutine(entities.SpawnEntityAsync(installedBattery));
     }
 
     /// <summary>

@@ -7,6 +7,8 @@ using Nitrox.Server.Subnautica.Models.Packets.Processors;
 using Nitrox.Test;
 using NitroxClient;
 using NitroxClient.Communication.Packets.Processors.Core;
+using NitroxClient.GameLogic;
+using NitroxClient.GameLogic.Spawning.Metadata.Extractor;
 
 namespace Nitrox.Model.Packets.Processors
 {
@@ -95,6 +97,27 @@ namespace Nitrox.Model.Packets.Processors
             NitroxServiceLocator.BeginNewLifetimeScope();
 
             NitroxServiceLocator.LocateService<PacketProcessorsInvoker>().Should().NotBeNull();
+        }
+
+        [TestMethod]
+        public void MetadataHandlersUseTheSessionsServices()
+        {
+            // As root singletons they got their own LocalPlayer/session, which never logs in: the pod's "repaired" state
+            // threw on PlayerName and was never sent, so the pod had to be repaired again after a restart.
+            if (!GameInstallationFinder.FindGameCached(GameInfo.Subnautica))
+            {
+                throw new DirectoryNotFoundException("Could not find Subnautica installation.");
+            }
+            NitroxServiceLocator.InitializeDependencyContainer(new ClientAutoFacRegistrar(), new TestAutoFacRegistrar());
+            NitroxServiceLocator.BeginNewLifetimeScope();
+
+            EscapePodMetadataExtractor extractor = NitroxServiceLocator.LocateService<EscapePodMetadataExtractor>();
+            FieldInfo localPlayerField = typeof(EscapePodMetadataExtractor).GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+                                                                            .Single(f => f.FieldType == typeof(LocalPlayer));
+            localPlayerField.GetValue(extractor).Should().BeSameAs(NitroxServiceLocator.LocateService<LocalPlayer>());
+
+            NitroxServiceLocator.BeginNewLifetimeScope();
+            NitroxServiceLocator.LocateService<EscapePodMetadataExtractor>().Should().NotBeSameAs(extractor, "a new session gets new handlers");
         }
 
         [TestCleanup]
