@@ -87,6 +87,7 @@
     "Nitrox_QueueInfo": "You are at position #{POSITION} in the join queue. Maximum possible wait: {TIME}",
     "Nitrox_RejectedSessionPolicy": "Reservation rejected…",
     "Nitrox_RescueDowned": "You're down · {SECONDS} s until a partner has to reach you",
+    "Nitrox_RescueDownedAir": "You're down · {SECONDS} s of air left · a partner has to reach you before it runs out",
     "Nitrox_RemotePlayerObstacle": "Another player's either inside or too close to the deconstructable target.",
     "Nitrox_RequestingSessionPolicy": "Requesting session policy info…",
     "Nitrox_ResyncBuildings": "Resync base buildings",

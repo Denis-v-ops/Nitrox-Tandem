@@ -32,7 +32,7 @@ public class RescueWindowTest
         (FakePlayer alice, FakePlayer bob) = await JoinTwoAsync(server);
         Options(server).RescueWindowSeconds = 2;
 
-        alice.Send(new PlayerDowned(bob.SessionId, 999));
+        alice.Send(new PlayerDowned(bob.SessionId, 999, PlayerDowned.NO_AIR_LIMIT));
 
         PlayerDowned downed = await bob.WaitForAsync<PlayerDowned>();
         downed.PlayerId.Should().Be(alice.SessionId, "the server takes the sender, not the packet's field");
@@ -58,7 +58,7 @@ public class RescueWindowTest
         bob.Send(byHand);
         await alice.AssertNotReceivedAsync<PlayerRevived>(quietPeriod: TimeSpan.FromSeconds(1));
 
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
 
         alice.Send(byHand);
@@ -75,7 +75,7 @@ public class RescueWindowTest
         Player(server, "Alice").DownedUntil.Should().BeNull();
 
         // A downed player can't revive anyone
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>(packet => packet.PlayerId == alice.SessionId);
         Player(server, "Bob").DownedUntil = 1e9;
         alice.ClearReceived();
@@ -94,7 +94,7 @@ public class RescueWindowTest
         NitroxId alicesKitId = new();
         await PickUpAsync(server, bob, alice, Item(kitId, "FirstAidKit", bob.InitialSync.PlayerGameObjectId));
         await PickUpAsync(server, alice, bob, Item(alicesKitId, "FirstAidKit", alice.InitialSync.PlayerGameObjectId));
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
 
         // Not Bob's kit, or no kit at all: refused
@@ -112,7 +112,7 @@ public class RescueWindowTest
         server.EntityRegistry.TryGetEntityById(alicesKitId, out Entity _).Should().BeTrue("a refused kit stays");
 
         // The kit is gone: the same request again does nothing
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>(packet => packet.WindowSeconds < 60);
         alice.ClearReceived();
         bob.Send(new PlayerReviveRequest(alice.SessionId, PlayerReviveRequest.ReviveMethod.FIRST_AID_KIT, Optional.Of(kitId)));
@@ -126,7 +126,7 @@ public class RescueWindowTest
         FakePlayer alice = await server.JoinAsync("Alice");
 
         // Alone: no window
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         (await alice.WaitForAsync<PlayerRescueExpired>()).PlayerId.Should().Be(alice.SessionId);
         alice.ReceivedOf<PlayerDowned>().Should().BeEmpty();
         Player(server, "Alice").DownsSinceRest.Should().Be(0, "a down nobody could help with doesn't count");
@@ -134,9 +134,9 @@ public class RescueWindowTest
         // Everyone down: both windows end
         FakePlayer bob = await server.JoinAsync("Bob");
         alice.ClearReceived();
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
-        bob.Send(new PlayerDowned(default, 0));
+        bob.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         (await alice.WaitForAsync<PlayerRescueExpired>(packet => packet.PlayerId == alice.SessionId)).Should().NotBeNull();
         (await alice.WaitForAsync<PlayerRescueExpired>(packet => packet.PlayerId == bob.SessionId)).Should().NotBeNull();
         bob.ReceivedOf<PlayerDowned>().Should().NotContain(packet => packet.PlayerId == bob.SessionId);
@@ -146,7 +146,7 @@ public class RescueWindowTest
         // The last player who is up leaves: the downed one's window ends
         alice.ClearReceived();
         bob.ClearReceived();
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>(packet => packet.PlayerId == alice.SessionId);
         bob.Dispose();
         (await alice.WaitForAsync<PlayerRescueExpired>()).PlayerId.Should().Be(alice.SessionId);
@@ -160,7 +160,7 @@ public class RescueWindowTest
         (FakePlayer alice, FakePlayer bob) = await JoinTwoAsync(server);
 
         // Her game's death event (e.g. after drowning while down)
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
         alice.Send(new PlayerDeathEvent(alice.SessionId, spot));
         (await bob.WaitForAsync<PlayerRescueExpired>()).PlayerId.Should().Be(alice.SessionId);
@@ -168,7 +168,7 @@ public class RescueWindowTest
 
         // Her game saying she died while down
         bob.ClearReceived();
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
         alice.Send(new PlayerRescueExpired(bob.SessionId));
         (await bob.WaitForAsync<PlayerRescueExpired>()).PlayerId.Should().Be(alice.SessionId, "the server takes the sender");
@@ -221,7 +221,7 @@ public class RescueWindowTest
         (FakePlayer alice, FakePlayer bob) = await JoinTwoAsync(server);
         TimeService time = server.Get<TimeService>();
 
-        alice.Send(new PlayerDowned(default, 0));
+        alice.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         await bob.WaitForAsync<PlayerDowned>();
         double left = Player(server, "Alice").DownedUntil!.Value - time.ActiveTime.TotalSeconds;
         alice.Dispose();
@@ -251,11 +251,38 @@ public class RescueWindowTest
         (await carol.WaitForAsync<PlayerDowned>()).PlayerId.Should().Be(aliceAgain.SessionId);
     }
 
+    [TestMethod]
+    public async Task AirLeft_IsPassedOn_AndALateJoinerGetsWhatIsLeft()
+    {
+        // Playtest: a player who went down underwater drowned after 21 s while the partner's distress text counted the 60 s window
+        await using ServerHarness server = await ServerHarness.StartAsync("L2-RescueAir");
+        (FakePlayer alice, FakePlayer bob) = await JoinTwoAsync(server);
+        Options(server).RescueWindowSeconds = 60;
+
+        alice.Send(new PlayerDowned(default, 0, 21));
+        PlayerDowned downed = await bob.WaitForAsync<PlayerDowned>();
+        downed.WindowSeconds.Should().Be(60);
+        downed.AirSeconds.Should().Be(21, "the partner's game shows whichever runs out first");
+        (await alice.WaitForAsync<PlayerDowned>()).AirSeconds.Should().Be(21);
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        FakePlayer carol = await server.JoinAsync("Carol");
+        PlayerDowned late = await carol.WaitForAsync<PlayerDowned>(packet => packet.PlayerId == alice.SessionId);
+        late.AirSeconds.Should().BeInRange(15, 20.5f, "a late joiner gets the air that is left, not what she had");
+        late.WindowSeconds.Should().BeLessThan(60);
+
+        // Where the player can breathe, or the game sent nonsense, there is no air limit
+        await ReviveAsync(alice, bob);
+        bob.ClearReceived();
+        alice.Send(new PlayerDowned(default, 0, float.NaN));
+        (await bob.WaitForAsync<PlayerDowned>(packet => packet.PlayerId == alice.SessionId && packet.WindowSeconds > 0)).AirSeconds.Should().Be(PlayerDowned.NO_AIR_LIMIT);
+    }
+
     private static async Task<float> DownAsync(FakePlayer downed, FakePlayer partner)
     {
         downed.ClearReceived();
         partner.ClearReceived();
-        downed.Send(new PlayerDowned(default, 0));
+        downed.Send(new PlayerDowned(default, 0, PlayerDowned.NO_AIR_LIMIT));
         while (true)
         {
             await Task.Delay(20);

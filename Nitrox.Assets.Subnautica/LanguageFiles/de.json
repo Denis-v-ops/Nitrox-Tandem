@@ -87,6 +87,7 @@
     "Nitrox_QueueInfo": "Du befindest dich an Position #{POSITION} in der Warteschlange. Maximal mögliche Wartezeit: {TIME}",
     "Nitrox_RejectedSessionPolicy": "Anfrage wurde abgelehnt…",
     "Nitrox_RescueDowned": "Du bist am Boden · {SECONDS} s, bis dich jemand erreichen muss",
+    "Nitrox_RescueDownedAir": "Du bist am Boden · noch {SECONDS} s Luft · jemand muss dich erreichen, bevor sie ausgeht",
     "Nitrox_RemotePlayerObstacle": "Ein anderer Spieler ist gerade im oder ist zu nah am zerstörbare Ziel.",
     "Nitrox_RequestingSessionPolicy": "Frage nach Informationen zu den Sitzungsrichtlinien…",
     "Nitrox_ResyncBuildings": "Synchronisiere Basen neu",

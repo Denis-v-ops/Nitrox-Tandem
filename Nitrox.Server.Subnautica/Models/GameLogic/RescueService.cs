@@ -57,6 +57,13 @@ internal sealed class RescueService(
     private readonly IHostApplicationLifetime lifetime = lifetime;
     private readonly ILogger<RescueService> logger = logger;
     private readonly Lock gate = new();
+
+    /// <summary>
+    ///     When each downed player's air runs out (<see cref="Now" />), as their game said when they went down. Only passed on
+    ///     to the partners, never a reason to end a window: their own game lets the drowning through. Not saved.
+    /// </summary>
+    private readonly Dictionary<string, double> airEndsAt = [];
+
     private double? lastTick;
 
     private double Now => timeService.ActiveTime.TotalSeconds;
@@ -64,9 +71,11 @@ internal sealed class RescueService(
     /// <summary>
     ///     The player's game says they went down. Grants the window or ends it at once.
     /// </summary>
-    public async Task PlayerWentDownAsync(Player player)
+    /// <param name="airSeconds">Seconds of air the player's game has left, or <see cref="PlayerDowned.NO_AIR_LIMIT" />.</param>
+    public async Task PlayerWentDownAsync(Player player, float airSeconds = PlayerDowned.NO_AIR_LIMIT)
     {
         float window;
+        float air = RescueRules.AirSeconds(airSeconds);
         List<Player> expired;
         lock (gate)
         {
@@ -90,6 +99,14 @@ internal sealed class RescueService(
                 if (window > 0)
                 {
                     player.DownedUntil = now + window;
+                    if (air >= 0)
+                    {
+                        airEndsAt[player.Name] = now + air;
+                    }
+                    else
+                    {
+                        airEndsAt.Remove(player.Name);
+                    }
                 }
                 expired = [];
             }
@@ -97,8 +114,8 @@ internal sealed class RescueService(
 
         if (window > 0)
         {
-            logger.ZLogInformation($"{player.Name} is down: {window} s to revive them (down {player.DownsSinceRest} since they rested)");
-            await packetSender.SendPacketToAllAsync(new PlayerDowned(player.SessionId, window));
+            logger.ZLogInformation($"{player.Name} is down: {window} s to revive them{(air >= 0 ? $", {air:0} s of air" : "")} (down {player.DownsSinceRest} since they rested)");
+            await packetSender.SendPacketToAllAsync(new PlayerDowned(player.SessionId, window, air));
             return;
         }
         logger.ZLogInformation($"{player.Name} went down without a rescue window (down {player.DownsSinceRest} since they rested, {(expired.Count > 0 ? "nobody is up to help" : "escalation or option")})");
@@ -174,7 +191,7 @@ internal sealed class RescueService(
     /// </summary>
     public async Task PlayerJoinedAsync(Player player)
     {
-        List<(Player Player, float Remaining)> downed = [];
+        List<(Player Player, float Remaining, float Air)> downed = [];
         List<Player> expired = [];
         lock (gate)
         {
@@ -183,26 +200,28 @@ internal sealed class RescueService(
             {
                 if (other.DownedUntil.HasValue && other != player)
                 {
-                    downed.Add((other, Remaining(other, now)));
+                    downed.Add((other, Remaining(other, now), AirRemaining(other, now)));
                 }
             }
             if (player.DownedUntil.HasValue)
             {
-                downed.Add((player, Remaining(player, now)));
+                // Their air didn't drain while they were away, and their game knows it again: no air to pass on
+                airEndsAt.Remove(player.Name);
+                downed.Add((player, Remaining(player, now), PlayerDowned.NO_AIR_LIMIT));
                 expired = TakeEveryoneDownIfNobodyIsUp(null);
             }
         }
 
-        foreach ((Player other, float remaining) in downed)
+        foreach ((Player other, float remaining, float air) in downed)
         {
             if (other == player)
             {
                 logger.ZLogInformation($"{player.Name} rejoined while down: {remaining} s left");
-                await packetSender.SendPacketToAllAsync(new PlayerDowned(player.SessionId, remaining));
+                await packetSender.SendPacketToAllAsync(new PlayerDowned(player.SessionId, remaining, air));
             }
             else
             {
-                await packetSender.SendPacketAsync(new PlayerDowned(other.SessionId, remaining), player.SessionId);
+                await packetSender.SendPacketAsync(new PlayerDowned(other.SessionId, remaining, air), player.SessionId);
             }
         }
         await ExpireAsync(expired);
@@ -311,6 +330,8 @@ internal sealed class RescueService(
     }
 
     private static float Remaining(Player player, double now) => (float)Math.Max(0, player.DownedUntil!.Value - now);
+
+    private float AirRemaining(Player player, double now) => airEndsAt.TryGetValue(player.Name, out double endsAt) ? (float)Math.Max(0, endsAt - now) : PlayerDowned.NO_AIR_LIMIT;
 
     /// <summary>
     ///     Someone online other than <paramref name="player" /> who isn't down.

@@ -13,7 +13,7 @@ internal sealed class PlayerDownedProcessor(RescueWindow rescueWindow) : IClient
 
     public Task Process(ClientProcessorContext context, PlayerDowned packet)
     {
-        rescueWindow.OnDowned(packet.PlayerId, packet.WindowSeconds);
+        rescueWindow.OnDowned(packet.PlayerId, packet.WindowSeconds, packet.AirSeconds);
         return Task.CompletedTask;
     }
 }

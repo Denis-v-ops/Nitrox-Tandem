@@ -137,6 +137,13 @@ try {
         Assert-True ($fade -ge 0.35 -and $fade -le 1) "the fade is on (overlay $fade)"
         $countdown = Get-Value $A 'RescueWindow.LastCountdown'
         Assert-True ($countdown -match '\d+ s') "the countdown shows ('$countdown')"
+        # Playtest: down underwater, she drowned after 21 s while the countdown said up to 60. With 45 s of air the
+        # countdown is the air, and says so.
+        $shown = if ($countdown -match '(\d+) s') { [int]$Matches[1] } else { -1 }
+        Assert-True ($shown -ge 35 -and $shown -le 46) "the countdown shows her 45 s of air, not the $window s window ($shown s)"
+        Assert-True ($countdown -match 'air') "and says it's the air ('$countdown')"
+        $air = Get-Value $A 'RescueWindow.AirSecondsLeft'
+        Assert-True ($air -match '^[\d.]+$' -and [math]::Abs([double]$air - $shown) -le 2) "RescueWindow.AirSecondsLeft matches ($air)"
         Invoke-Bridge $A 'call player LiveMixin.TakeDamage 50' | Out-Null
         Assert-Equal 1 (Get-Health) 'more damage does nothing while down'
         $o0 = [double](Get-State $A).oxygen
@@ -159,6 +166,9 @@ try {
         Assert-Equal 2 (Get-Signal 'ColorIndex') 'in the red marker colour'
         $label = Get-Signal 'Label'
         Assert-True ($label -match '^Alice .+ \d+ s$') "labelled with the time left ('$label')"
+        $partnerShown = if ($label -match '(\d+) s$') { [int]$Matches[1] } else { -1 }
+        $aliceShown = if ((Get-Value $A 'RescueWindow.LastCountdown') -match '(\d+) s') { [int]$Matches[1] } else { -1 }
+        Assert-True ($partnerShown -le 46 -and [math]::Abs($partnerShown - $aliceShown) -le 2) "Bob's label counts down to her air too, not the window ($partnerShown s, her countdown $aliceShown s)"
     }
 
     Step 'Bob holds 3 s: not enough. Then 6.5 s by hand: Alice is up with about 20 health' {
@@ -289,6 +299,9 @@ try {
         Set-AliceOxygen 3
         $window = Invoke-LethalDamage
         Assert-True ($window -gt 50) "down with a full window ($window s), 3 s of air"
+        $countdown = Get-Value $A 'RescueWindow.LastCountdown'
+        $shown = if ($countdown -match '(\d+) s') { [int]$Matches[1] } else { -1 }
+        Assert-True ($shown -ge 0 -and $shown -le 3) "the countdown shows her 3 s of air, not the window ('$countdown')"
         $dead = Wait-Until { (Invoke-Bridge $A 'call Player.main.IsAlive') -eq 'false' } -TimeoutSeconds 40 -IntervalSeconds 0.25
         $status = Invoke-Bridge 'server' 'rescue status' -AllowError
         Assert-True ([bool]$dead) "she drowned while down (server: $status)"
