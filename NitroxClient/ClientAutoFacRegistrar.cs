@@ -142,16 +142,18 @@ namespace NitroxClient
 
         private void RegisterMetadataDependencies(ContainerBuilder containerBuilder)
         {
+            // Per session, like their dependencies (LocalPlayer, IPacketSender, LiveMixinManager, BaseFlooding). As root
+            // singletons they got their own copies of those from the root container, never connected or logged in.
             containerBuilder.RegisterAssemblyTypes(currentAssembly)
                             .AssignableTo<IEntityMetadataExtractor>()
                             .As<IEntityMetadataExtractor>()
                             .AsSelf()
-                            .SingleInstance();
+                            .InstancePerLifetimeScope();
             containerBuilder.RegisterAssemblyTypes(currentAssembly)
                             .AssignableTo<IEntityMetadataProcessor>()
                             .As<IEntityMetadataProcessor>()
                             .AsSelf()
-                            .SingleInstance();
+                            .InstancePerLifetimeScope();
             containerBuilder.RegisterType<EntityMetadataManager>().InstancePerLifetimeScope();
         }
 

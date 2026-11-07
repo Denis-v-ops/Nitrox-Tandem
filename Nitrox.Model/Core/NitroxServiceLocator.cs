@@ -53,7 +53,12 @@ public static class NitroxServiceLocator
             throw new InvalidOperationException("You must install an Autofac container before initializing a new lifetime scope.");
         }
 
-        CurrentLifetimeScope?.Dispose();
+        if (CurrentLifetimeScope != null)
+        {
+            // Ending a scope by starting the next one: the cached services belong to the old one
+            CurrentLifetimeScope.Dispose();
+            OnLifetimeScopeEnded();
+        }
         CurrentLifetimeScope = DependencyContainer.BeginLifetimeScope();
     }
 

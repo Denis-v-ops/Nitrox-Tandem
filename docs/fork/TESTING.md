@@ -46,6 +46,13 @@ we copy.
   `NitroxPatcher/Patches/Persistent/uGUI_MainMenu_Start_Patch.cs`.) Two fork fixes (S0.1): upstream refused to start the
   second game unless *Allow multiple game instances* was on, and all games shared one `Player.log`. Now each game logs to
   `%APPDATA%\Nitrox\logs\Player-<name>.log` (Unity `-logFile`).
+  **It is not quite the main-menu join players use** (found 2026-11-07): instant launch reserves the session through
+  `Resolve<IMultiplayerSession>()` in the persistent `uGUI_MainMenu_Start_Patch`, a player's join through the server list
+  and `JoinServerBackend`. With the metadata extractors as root singletons, the pod extractor's `LocalPlayer.PlayerName`
+  threw on a main-menu join (playtest log) but not under instant launch, so `PT2-PodRepairPersists` passed on the broken
+  code. Exactly why the instant-launch path hides it wasn't worked out. For anything about DI scopes or session state,
+  test the wiring headless (`PacketProcessorTest.MetadataHandlersUseTheSessionsServices` is the pattern) rather than
+  trusting a scenario.
 - **`tools/dual-client.ps1`** (S0.1) wraps it: Debug build, optional fixture save (`-Fixture <folder|zip>`, `-Force` moves an
   existing save aside), launch, log locations, `-WaitForJoin` (PASS/FAIL from the server log line
   `Player <name> joined successfully`, read only from what the log gained after launch) and `-Stop` (closes only what the
