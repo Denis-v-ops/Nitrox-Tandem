@@ -35,9 +35,9 @@ $callerEnv = @{ Rig = $env:NITROX_RIG; Windowless = $env:NITROX_WINDOWLESS }
 $env:NITROX_RIG = "$Rig"
 $env:NITROX_WINDOWLESS = if ($Windowless) { '1' } else { '' }
 
-# Fix scenarios (S<n>-…) and co-op feature scenarios (<item>-…, e.g. B2-, D5a-, T2-). A0-Probes is a probe run, not a check.
+# Fix scenarios (S<n>-…), co-op feature scenarios (<item>-…, e.g. B2-, D5a-, T2-) and playtest findings (PT<n>-…). A0-Probes is a probe run, not a check.
 $scenarios = Get-ChildItem $scenarioDir -Filter '*.ps1' |
-    Where-Object { $_.BaseName -match '^[A-Z]\d+[a-z]?-' -and $_.BaseName -notmatch 'Helpers$' -and $_.BaseName -notmatch '^A0-' } |
+    Where-Object { $_.BaseName -match '^[A-Z]{1,2}\d+[a-z]?-' -and $_.BaseName -notmatch 'Helpers$' -and $_.BaseName -notmatch '^A0-' } |
     ForEach-Object { $_.BaseName }
 if ($Only) { $scenarios = $scenarios | Where-Object { $_ -in $Only } }
 # S scenarios by number, then the feature scenarios by name
