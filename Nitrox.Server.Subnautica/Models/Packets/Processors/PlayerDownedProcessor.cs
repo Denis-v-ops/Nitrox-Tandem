@@ -10,5 +10,5 @@ internal sealed class PlayerDownedProcessor(RescueService rescueService) : IAuth
 {
     private readonly RescueService rescueService = rescueService;
 
-    public Task Process(AuthProcessorContext context, PlayerDowned packet) => rescueService.PlayerWentDownAsync(context.Sender);
+    public Task Process(AuthProcessorContext context, PlayerDowned packet) => rescueService.PlayerWentDownAsync(context.Sender, packet.AirSeconds);
 }

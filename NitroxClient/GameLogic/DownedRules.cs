@@ -1,3 +1,5 @@
+using System;
+
 namespace NitroxClient.GameLogic;
 
 /// <summary>
@@ -61,6 +63,37 @@ public static class DownedRules
         }
         return context.DamageType != DamageType.Heat;
     }
+
+    /// <summary>
+    ///     Seconds until the player's air runs out, or <c>PlayerDowned.NO_AIR_LIMIT</c> (-1) where they don't lose air. The
+    ///     game takes <c>breathPeriod * n</c> every <c>breathPeriod</c> seconds (<c>Player.GetOxygenPerBreath</c>), so the
+    ///     player loses <c>n</c> per second: 1, 1.5 at the unsafe depth class (2), 2 at the crush depth class (3), and 1 at
+    ///     any depth with a rebreather.
+    /// </summary>
+    /// <param name="oxygen"><c>Player.GetOxygenAvailable</c>.</param>
+    /// <param name="losesAir">Underwater and not breathing (<c>!Player.CanBreathe()</c>) in a game mode that needs oxygen.</param>
+    /// <param name="depthClass"><c>(int)Player.GetDepthClass()</c>.</param>
+    /// <param name="hasRebreather">A rebreather is equipped.</param>
+    public static float AirSeconds(float oxygen, bool losesAir, int depthClass, bool hasRebreather)
+    {
+        if (!losesAir)
+        {
+            return -1;
+        }
+        float perSecond = hasRebreather ? 1f : depthClass switch
+        {
+            2 => 1.5f,
+            3 => 2f,
+            _ => 1f
+        };
+        return Math.Max(0, oxygen) / perSecond;
+    }
+
+    /// <summary>
+    ///     Seconds left until a downed player dies unless revived: the window, or their air if it runs out first.
+    /// </summary>
+    /// <param name="airSeconds">Seconds of air left, or a negative value for no air limit.</param>
+    public static float DeadlineSeconds(float windowSeconds, float airSeconds) => airSeconds < 0 ? windowSeconds : Math.Min(windowSeconds, airSeconds);
 
     /// <summary>
     ///     The hold a revive needs.

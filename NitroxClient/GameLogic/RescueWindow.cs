@@ -33,6 +33,12 @@ public sealed class RescueWindow
     private bool controllerWasEnabled;
     private float pendingSince;
     private float windowEndsAt;
+
+    /// <summary>
+    ///     When the local player's air runs out while down (<c>Time.unscaledTime</c>), or -1 where they don't lose air.
+    /// </summary>
+    private float airEndsAt = -1;
+
     private bool allowingKill;
 
     public RescueWindow(LocalPlayer localPlayer, IPacketSender packetSender, PlayerManager playerManager, SeamothHitch seamothHitch)
@@ -69,6 +75,12 @@ public sealed class RescueWindow
     ///     Seconds left in the local player's window; -1 while up or waiting.
     /// </summary>
     public static float SecondsLeft { get; private set; } = -1;
+
+    /// <summary>
+    ///     Seconds until the local player's air runs out while down; -1 while up or where they don't lose air. The countdown
+    ///     shows this instead of <see cref="SecondsLeft" /> when it is shorter.
+    /// </summary>
+    public static float AirSecondsLeft { get; private set; } = -1;
 
     /// <summary>
     ///     The overlay value the fade set last (for the dev bridge: windowless games draw no screen).
@@ -109,18 +121,19 @@ public sealed class RescueWindow
         GoDown();
         State = LocalDownedState.WAITING;
         pendingSince = Time.unscaledTime;
-        packetSender.Send(new PlayerDowned(default, 0));
+        packetSender.Send(new PlayerDowned(default, 0, airEndsAt < 0 ? PlayerDowned.NO_AIR_LIMIT : airEndsAt - pendingSince));
         return true;
     }
 
     /// <summary>
-    ///     A <see cref="PlayerDowned" /> from the server.
+    ///     A <see cref="PlayerDowned" /> from the server. A partner's deadline is their window, or their air if it runs out
+    ///     first (their own game reported it).
     /// </summary>
-    public void OnDowned(SessionId playerId, float windowSeconds)
+    public void OnDowned(SessionId playerId, float windowSeconds, float airSeconds)
     {
         if (playerId != localPlayer.SessionId)
         {
-            partnerWindowEnds[playerId] = Time.unscaledTime + windowSeconds;
+            partnerWindowEnds[playerId] = Time.unscaledTime + DownedRules.DeadlineSeconds(windowSeconds, airSeconds);
             if (playerManager.TryFind(playerId, out RemotePlayer partner))
             {
                 SetPartnerDowned(partner, true);
@@ -205,7 +218,7 @@ public sealed class RescueWindow
     }
 
     /// <summary>
-    ///     Seconds left in a downed partner's window, as the server sent it.
+    ///     Seconds left until a downed partner dies unless revived: their window, or their air if it runs out first.
     /// </summary>
     public bool TryGetPartnerSecondsLeft(SessionId playerId, out float secondsLeft)
     {
@@ -239,14 +252,18 @@ public sealed class RescueWindow
             return;
         }
 
-        SecondsLeft = Mathf.Max(0, windowEndsAt - now);
         if (now - windowEndsAt > DownedRules.EXPIRY_GRACE_SECONDS)
         {
             packetSender.Send(new PlayerRescueExpired(default));
             Die("the window ended long ago and the server didn't say so");
             return;
         }
-        LastCountdown = Language.main.Get("Nitrox_RescueDowned").Replace("{SECONDS}", Mathf.CeilToInt(SecondsLeft).ToString());
+        // Underwater the air can run out first (drowning still kills while down): count down to that, and say so
+        SecondsLeft = Mathf.Max(0, windowEndsAt - now);
+        AirSecondsLeft = airEndsAt < 0 ? -1 : Mathf.Max(0, airEndsAt - now);
+        float shown = DownedRules.DeadlineSeconds(SecondsLeft, AirSecondsLeft);
+        string key = shown < SecondsLeft ? "Nitrox_RescueDownedAir" : "Nitrox_RescueDowned";
+        LastCountdown = Language.main.Get(key).Replace("{SECONDS}", Mathf.CeilToInt(shown).ToString());
         HandReticle.main.SetText(HandReticle.TextType.Use, LastCountdown, false);
     }
 
@@ -291,6 +308,13 @@ public sealed class RescueWindow
                 player.transform.parent = null;
             }
         }
+
+        // Out of the vehicle now, so the depth class and breathing are the player's own. The player stays put while down,
+        // so the air runs out at a steady rate.
+        bool losesAir = !player.CanBreathe() && !player.IsFrozenStats() && GameModeUtils.RequiresOxygen();
+        bool hasRebreather = Inventory.main.equipment.GetCount(TechType.Rebreather) > 0;
+        float airSeconds = DownedRules.AirSeconds(player.GetOxygenAvailable(), losesAir, (int)player.GetDepthClass(), hasRebreather);
+        airEndsAt = airSeconds < 0 ? -1 : Time.unscaledTime + airSeconds;
 
         PDA pda = player.GetPDA();
         if (pda.state is PDA.State.Opening or PDA.State.Opened)
@@ -338,6 +362,8 @@ public sealed class RescueWindow
     {
         State = LocalDownedState.UP;
         SecondsLeft = -1;
+        AirSecondsLeft = -1;
+        airEndsAt = -1;
         LastCountdown = "";
     }
 

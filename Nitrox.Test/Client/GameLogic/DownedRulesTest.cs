@@ -32,6 +32,25 @@ public class DownedRulesTest
     }
 
     [TestMethod]
+    public void AirSeconds_FollowTheGamesDrainRate()
+    {
+        // Player.GetOxygenPerBreath: 1 per second, 1.5 at depth class 2, 2 at class 3, 1 anywhere with a rebreather
+        DownedRules.AirSeconds(30, losesAir: true, depthClass: 1, hasRebreather: false).Should().Be(30);
+        DownedRules.AirSeconds(30, losesAir: true, depthClass: 2, hasRebreather: false).Should().Be(20);
+        DownedRules.AirSeconds(30, losesAir: true, depthClass: 3, hasRebreather: false).Should().Be(15);
+        DownedRules.AirSeconds(30, losesAir: true, depthClass: 3, hasRebreather: true).Should().Be(30);
+        DownedRules.AirSeconds(30, losesAir: false, depthClass: 3, hasRebreather: false).Should().Be(-1, "at the surface or in a base the air doesn't run out");
+    }
+
+    [TestMethod]
+    public void Deadline_IsTheWindow_OrTheAirIfItRunsOutFirst()
+    {
+        DownedRules.DeadlineSeconds(60, 21).Should().Be(21);
+        DownedRules.DeadlineSeconds(30, 45).Should().Be(30);
+        DownedRules.DeadlineSeconds(60, -1).Should().Be(60, "no air limit");
+    }
+
+    [TestMethod]
     public void ReviveHoldTimes()
     {
         DownedRules.ReviveSeconds(withKit: false).Should().Be(6);

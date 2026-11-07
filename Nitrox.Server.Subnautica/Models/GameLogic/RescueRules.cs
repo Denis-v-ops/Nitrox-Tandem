@@ -59,4 +59,10 @@ internal static class RescueRules
     }
 
     public static float HealthFor(PlayerReviveRequest.ReviveMethod method) => method == PlayerReviveRequest.ReviveMethod.FIRST_AID_KIT ? FIRST_AID_KIT_HEALTH : HAND_HEALTH;
+
+    /// <summary>
+    ///     The air a downed player's game reported, as passed on to the partners: only shown, so anything that isn't a time
+    ///     (negative, NaN, infinite) means no air limit. Capped at an hour.
+    /// </summary>
+    public static float AirSeconds(float reported) => float.IsNaN(reported) || float.IsInfinity(reported) || reported < 0 ? PlayerDowned.NO_AIR_LIMIT : Math.Min(reported, 3600f);
 }
