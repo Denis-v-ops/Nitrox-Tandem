@@ -121,7 +121,7 @@ public class FMODEmitterController : MonoBehaviour
                 tuple.Item1.setVolume(volume);
                 tuple.Item1.start();
 #if DEBUG
-                Debuggers.Bridge.BridgeSounds.Record("FMODEmitterController.PlayStudioEmitter", path, position, gameObject);
+                Debuggers.Bridge.BridgeSounds.Record("FMODEmitterController.PlayStudioEmitter", path, position, gameObject, volume);
 #endif
             }
         }
@@ -170,7 +170,7 @@ public class FMODEmitterController : MonoBehaviour
             tuple.Item1.setVolume(volume);
             tuple.Item1.start();
 #if DEBUG
-            Debuggers.Bridge.BridgeSounds.Record("FMODEmitterController.PlayEventInstance", path, transform.position, gameObject);
+            Debuggers.Bridge.BridgeSounds.Record("FMODEmitterController.PlayEventInstance", path, transform.position, gameObject, volume);
 #endif
         }
     }
