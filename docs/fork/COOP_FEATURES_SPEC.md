@@ -1013,8 +1013,8 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
     game into its own. A refused request is only logged: nothing moved anywhere, so nothing needs undoing.
   - **Capacity: on the giver's game.** The server has no item sizes. `ItemsContainer.HasRoomFor` packs by tech type
     groups, not by position, so the copy gives the same answer as the partner's own inventory when it holds the same
-    items. It also holds what the partner wears (only `PlayerMetadata` changes on equip), so the check errs on "no room".
-    A race (the partner picks something up while the request travels) falls back to S7's warn-and-`UnsafeAdd`: an
+    items. As built, the copy also held what the partner wears (only `PlayerMetadata` changes on equip), which was
+    taken for a harmless "errs on no room"; with mid-game gear it filled the copy (fixed 2026-12-06, below). A race (the partner picks something up while the request travels) falls back to S7's warn-and-`UnsafeAdd`: an
     overfull inventory, no loss, no dupe. M (asking the receiving game first) wasn't needed for that.
   - Items given: same id, never destroyed or respawned; a tool's battery moves with the tool (server: child of the
     tool; game: child GameObject). Equipped items and items not in the inventory get "Take it off first" / nothing;
@@ -1031,6 +1031,49 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
     or the Cyclops; Give isn't reachable while a tool that overrides the hand is held (as T2). The quick-slot binding
     of a given item isn't resent (`AddFromRemote` suppresses it): the giver's stale binding and the receiver's
     auto-binding are dropped at the next join. A refused give tells the giver nothing.
+- **Fix 2026-12-06 (branch `fix/t3-give-worn-gear`): worn gear filled the give screen.** The two players reported,
+  mid-game and wearing a lot of gear, that an item didn't move over or that the partner's side "is always full because
+  of equipment".
+  - **Reproduced** on a copy of their save (windowless, `dual-client.ps1 -Fixture`, both players' own inventories and
+    gear). Player A's game showed player B's side with 25 items: B's 18 carried items plus the 7 B wears (rebreather,
+    radiation suit and gloves, ultra glide fins, high capacity tank 3×3, compass, scanner room chip: 27 cells; sizes read
+    with `TechData.GetItemSize`). 27 + 29 carried cells is more than 48, so `HasRoomFor` said no for any size, the game
+    offered no move (`GetAllItemActions`: "Assign, Drop", no "Switch") and the click did nothing; no request was sent,
+    as in their server logs. Their game logs show the same copy full at 19 to 24 items ("has no room ... adding it
+    anyway"). The other way, B's copy of A (21 items, 6 worn) still had room for 1×1 (a titanium went through) but
+    not for 2×2. Neither copy had stale items: their ids were exactly the server's children of the player.
+  - **Second cause, in the save:** player A's entity carried `OxygenMetadata` instead of `PlayerMetadata`, so B's game
+    didn't know what A wears at all (`RemotePlayer.Equipment` empty, A shown without gear). The player who joins first
+    gets a transient lock on every global root entity, their own player entity included
+    (`EntitySimulation.AssignGlobalRootEntitiesAndGetData`). After a health change, `LiveMixin_TakeDamage_Patch` /
+    `LiveMixin_AddHealth_Patch` send the metadata of a locked entity's GameObject, and
+    `EntityMetadataManager.Extract(GameObject)` returns the first component with an extractor: on the player that is
+    `Oxygen`, before `Player` (component list read in game). Seen in game: re-equipping put `PlayerMetadata` on the
+    server, 5 damage to the first joiner replaced it with `OxygenMetadata 45`; damage to the other player changed nothing.
+  - **Fix:** `RemotePlayer.WornItems`, a second container under the partner's body, holds the items their
+    `PlayerMetadata.EquippedItems` lists; `RemotePlayer.Inventory` (the give screen's side and the room check) holds
+    only what they carry. `ItemContainers.AddFromRemote`, through which every item reaches the copy (spawn, reparent),
+    picks the container by id; a `PlayerMetadata` update moves items between the two. So the metadata may come before the
+    items (a body spawned at join) or after them (an equip), and a given item the receiver puts on leaves the side. The
+    server ignores any other metadata for a player entity (`EntityMetadataUpdateProcessor`) and rebuilds the joining
+    player's `PlayerMetadata` from `Player.EquippedItems` (`JoiningManager`), which repairs saves like theirs.
+  - **Verified:** L2 `PlayerWornItemsMetadataTest` (2 tests: oxygen for a player entity ignored and not relayed; a
+    lost `PlayerMetadata` restored at join for the joiner, the players already there and later joiners), both fail
+    without the server changes. Windowless `tools/scenarios/T3-GiveToGearedPartner.ps1` (Bob wears the same 7 pieces,
+    gear + inventory 52 of 48 cells; a titanium clicked over, Bob's fins taken off, Alice's fins dragged over and put
+    on, a restart, another titanium): PASS, 71 checks. On `coop` @ `2cc19c71` without the fix: FAIL, 26 of 39 (the copy
+    holds 32 items instead of 25 and has no room, the click and the drag move nothing, so Bob never gets the fins to
+    put on). `T3-HandItemsOver.ps1`: 36 of 37, the same one failing on `coop` without the fix (after the restart the
+    given flashlight's battery reads 99.1 % in both games and 100 % on the server: it drains somewhere unrelated to this
+    fix, follow-up). The copy of their save on the fixed build: each side lists exactly what the partner carries (18 and
+    15 items, the worn ones in `WornItems`), room for 2×2 both ways, the server log shows the first joiner's lost worn
+    items restored at join and his later oxygen updates ignored; gives both ways went through (a flare, a titanium and a
+    2×2 creepvine piece that didn't fit before), no desync for them. `dotnet test`: 790 pass, 13 skipped.
+  - Not verified: windowed (the panel on screen); a real mouse click and drag; the partner equipping while the give
+    screen is open (the item should leave the panel, not checked); the client still sends the player's oxygen as
+    metadata after a health change (now ignored by the server, not stopped at the source); the bridge `diff` still
+    reports a METADATA mismatch for each player (it extracts the player's GameObject the same way, so the game side
+    reads as oxygen).
 
 ### T4: Cyclops crew roles — done 2026-11-02 (branch `feat/1-t4-cyclops-crew`)
 - **The game doesn't block it:**
@@ -2615,3 +2658,4 @@ and the detailed feature table moved to PLAYING.md.
 | 2026-11-03 | Wave 4 suite | Full windowless suite on `integration/wave4` (before the MultiNaughtica merge): 40 of 50 passed. Failures: S3 (G1 now holds the gun terminal for both players; the scenario now runs with `StoryGatesEnabled=False`), S4 (death step changed on `coop` by MULTINAUGHTICA M5), and S7, S9, S10, B3, G4, P1, which ran while another session's game runs were up (S7 aborted on low RAM, G4 timed out joining); known flaky S14 (`reaper-AB` this time) and D4 (`crabsnake-AB`). After merging `coop` (M1–M9, `e31e5537`): build green, 784 tests pass; re-run of S3, S4, S7, S9, S10, S15d, B3, G3, G3c, G4, M2, M5, P1: 13 of 13 pass. Watch: the D2 headless test `InterferenceIsRelayed_AndALateJoinerGetsItAtOnce` fails now and then under parallel load (passes alone), R1b's pod-ladder step failed once (3 of 41) | Windowless suite + targeted re-run on the merged build |
 | 2026-11-03 | G3c + FIX_SPEC S17 | Windowed re-check (`G3c-CureTogether.ps1 -Natural`, rig 0, windows) on the merged build (`integration/wave4` with MULTINAUGHTICA M1–M9): PASS, 33 checks. The earlier windowed failure (11 of 21, culled animators) is fixed by following the simulating game | Windowed scenario |
 | 2026-11-07 | T1 air countdown | Playtest: down underwater, the countdown showed the window while the air ran out first (she drowned after 21 s). The downed game sends its seconds of air with `PlayerDowned`; both countdowns show the earlier deadline, with an "of air left" text for the downed player (en, de). No rule change | L1 `DownedRulesTest` (drain rate, deadline); L2 `RescueWindowTest.AirLeft_IsPassedOn_AndALateJoinerGetsWhatIsLeft`; windowless `T1-RescueWindow.ps1` (air countdown and Bob's label checks) |
+| 2026-12-06 | T3 worn gear | Fix: the partner's side of the give screen held their worn gear (only `PlayerMetadata` changes on equip), so mid-game gear filled the 6×8 copy and the room check refused; worn items now go to `RemotePlayer.WornItems` by the ids in `PlayerMetadata.EquippedItems` (before or after the items arrive). Second cause: the first joiner's health changes sent the player's oxygen as their entity's metadata (transient lock on their own entity, `Extract(GameObject)` finds `Oxygen` first), wiping what they wear for the partner; the server ignores non-`PlayerMetadata` for a player entity and rebuilds it at join from `Player.EquippedItems` | Repro on a copy of the two players' save (copy 25 items for 18 carried, no room). L2 `PlayerWornItemsMetadataTest` (2, fail without the server change); windowless `T3-GiveToGearedPartner.ps1` PASS (71), unfixed `coop` FAIL (26 of 39); `T3-HandItemsOver.ps1` 36/37, the battery-after-restart check fails on `coop` too (follow-up); save copy on the fixed build: gives both ways incl. 2×2. 790 tests pass. Not windowed |

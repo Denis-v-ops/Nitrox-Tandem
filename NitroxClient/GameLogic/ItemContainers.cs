@@ -113,9 +113,16 @@ public class ItemContainers
     ///     item already told the server, so everything the add or the removal would send is suppressed here.
     ///     <see cref="ItemsContainer.UnsafeAdd" /> doesn't check for room. The server has already accepted the add, so refusing
     ///     it would only desync this game; a full container is logged instead (FIX_SPEC S7).
+    ///     An item of another player that they wear goes to <see cref="RemotePlayer.WornItems" /> instead of the copy of their
+    ///     inventory (COOP_FEATURES_SPEC T3).
     /// </remarks>
     public static InventoryItem AddFromRemote(ItemsContainer container, Pickupable pickupable, GameObject owner)
     {
+        if (owner.TryGetComponent(out RemotePlayerIdentifier remotePlayerId) &&
+            (ReferenceEquals(container, remotePlayerId.RemotePlayer.Inventory) || ReferenceEquals(container, remotePlayerId.RemotePlayer.WornItems)))
+        {
+            container = remotePlayerId.RemotePlayer.ContainerFor(pickupable);
+        }
         using (PacketSuppressor<EntityReparented, EntityDestroyed, EntityMetadataUpdate, EntitySpawnedByClient, PlayerQuickSlotsBindingChanged>.Suppress())
         {
             InventoryItem inventoryItem = new(pickupable);

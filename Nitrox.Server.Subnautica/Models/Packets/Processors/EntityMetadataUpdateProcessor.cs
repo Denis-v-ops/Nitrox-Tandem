@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Server.Subnautica.Models.GameLogic;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities;
@@ -51,6 +52,14 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
     {
         stored = metadata;
         relayed = metadata;
+        // A player's entity carries what they wear, which the other games need (COOP_FEATURES_SPEC T3). A game that reads
+        // the player's GameObject generically (the LiveMixin patches after a health change, when its player holds the
+        // transient lock on their own entity since joining first) sends the first metadata it finds there: the oxygen.
+        if (entity is PlayerEntity && metadata is not PlayerMetadata)
+        {
+            logger.ZLogDebug($"Ignoring {metadata.GetType().Name} from {sendingPlayer.Name} for player entity {entity.Id}");
+            return false;
+        }
         switch (metadata)
         {
             case PlayerMetadata playerMetadata:
