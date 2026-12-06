@@ -964,9 +964,20 @@ On the merged `coop` (with T3 worn gear, T6, S18, S19), 2026-12-06: windowless `
 rejoin inside the sub included), S6 PASS (14), T4 PASS (56); windowed S13b PASS (23; 0 % stalled frames in every case,
 both games at 118–119 fps).
 
-**Not verified:** the jump is about 8 % higher in the Cyclops than in a base, before and after; not investigated.
-Footstep sounds and the head bob, which read the motor's velocity, were not checked by ear or eye. Below 50 fps the
-motor now steps with the frame like the game's own walking (not measured).
+Merged `coop` on a copy of the players' save (rig 1, windowless, their two players): both boarded their own Cyclops,
+walked (4.3 m), gave an item inside it, saved, restarted and came back inside, the item with the receiver, walking
+again. PASS, 13 checks.
+
+**Not verified:**
+- "Sticky" was measured on a flat straight walk and a jump only: stairs and turning while walking weren't. A candidate
+  for stairs, from code only: `CyclopsMotor.UpdateMove` takes `Position` before `Move()`, so `CheckGrounded` probes from
+  where the pawn stood before this frame's move.
+- The jump is about 8 % higher in the Cyclops than in a base, before and after; not investigated.
+- S13's #2379 view error (the partner's view of a player leaving the helm with a key held) is 0.34–0.36 m with the fix
+  (windowed and windowless) against 0.14–0.17 m in S13's runs; the threshold is 1.0 m. Plausibly the player now walks
+  off at full speed every frame while the partner sees them a replication delay later; not investigated.
+- Footstep sounds and the head bob, which read the motor's velocity, were not checked by ear or eye. Below 50 fps the
+  motor now steps with the frame like the game's own walking (not measured).
 
 ## S16: Leviathans: the partner sees one elsewhere, or not at all
 
