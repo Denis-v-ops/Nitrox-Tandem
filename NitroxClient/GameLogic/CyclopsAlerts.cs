@@ -33,6 +33,12 @@ public class CyclopsAlerts
 {
     public const string SUBTITLE_KEY = "Nitrox_CyclopsAlertOutside";
 
+    /// <summary>
+    ///     For a sub nobody named: a new Cyclops' hull name is empty (<c>SubRoot.GetSubName</c>) until it is named at its
+    ///     name console.
+    /// </summary>
+    public const string SUBTITLE_KEY_UNNAMED = "Nitrox_CyclopsAlertOutsideUnnamed";
+
     private readonly IPacketSender packetSender;
     private readonly SimulationOwnership simulationOwnership;
     private readonly List<QueuedAlert> queue = [];
@@ -154,11 +160,15 @@ public class CyclopsAlerts
         notification.timeNextPlay = now + notification.minInterval;
 
         string subName = subRoot.GetSubName();
-        if (string.IsNullOrEmpty(subName))
+        string line = Language.main.Get(notification.text);
+        if (string.IsNullOrWhiteSpace(subName))
         {
-            subName = Language.main.Get("Cyclops");
+            Subtitles.Add(SUBTITLE_KEY_UNNAMED, [line]);
         }
-        Subtitles.Add(SUBTITLE_KEY, [subName, Language.main.Get(notification.text)]);
+        else
+        {
+            Subtitles.Add(SUBTITLE_KEY, [subName.Trim(), line]);
+        }
         if (notification.sound)
         {
             FMODUWE.PlayOneShot(notification.sound, MainCamera.camera ? MainCamera.camera.transform.position : Player.main.transform.position);

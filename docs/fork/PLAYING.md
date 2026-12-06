@@ -51,10 +51,10 @@ list your two names, e.g. `"Alice,Bob"`). If a partner stops playing for good, a
   and cameras from the helm screen. The sub pays for each once. Engine, speed and horn stay with the pilot.
 - **Your Cyclops calls you back.** After standing in a Cyclops you stay its crew while you swim, sit in a Seamoth or
   Prawn suit or stand in a base, until you board another Cyclops. Within about 500 m of it you hear its own warnings
-  as if you were aboard, with a subtitle that names it ("Cyclops 'Nemo': Warning: Fire Detected!"): creature attack,
-  fire, hull integrity low and critical, abandon ship. *Limit:* nothing farther away, and no other lines (engine,
-  speed, silent running, overheating, cavitation, the hull damage reminder). Aboard you hear the game's own lines as
-  always. *Option:* `CyclopsAlertRange` (500, 0 = off).
+  as if you were aboard: creature attack, fire, hull integrity low and critical, abandon ship. The subtitle names the
+  sub ("Cyclops 'Nemo': Warning: Fire Detected!", just "Cyclops:" until you name it at its name console). *Limit:*
+  nothing farther away, and no other lines (engine, speed, silent running, overheating, cavitation, the hull damage
+  reminder). Aboard you hear the game's own lines as always. *Option:* `CyclopsAlertRange` (500, 0 = off).
 - **Craft from your lockers.** A base's fabricator and modification station, the moonpool's upgrade console and the
   Cyclops fabricator also use what's in that base's or Cyclops' lockers, after your own inventory. If your partner takes
   the last item first, the craft is cancelled and nothing is lost. Lockers only (not planters, aquariums, trash cans,

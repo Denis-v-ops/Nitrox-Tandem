@@ -13,7 +13,7 @@
     Checked, per alert:
     - Alice outside, 100 m away, after standing in the Cyclops: the sub's voice line starts in her game where she listens
       (bridge "sounds": the line's FMOD event, under 3 m from her), and her subtitles show
-      "Cyclops '<name>': <the line's text>";
+      "Cyclops: <the line's text>" while the sub has no name, "Cyclops 'Nemo': <the line's text>" once it has one;
     - Bob aboard: the line starts in his game once (the game's own), and he never gets the tagged subtitle;
     - Alice nothing: before she was ever aboard (100 m away), and 600 m away; back at 100 m the next one arrives.
     Also printed (the open questions of T6): who holds the lock, whether Alice's game has the Cyclops loaded at 100 and
@@ -140,8 +140,13 @@ function Get-TaggedText {
     param([string]$Player, [string]$Kind)
     $line = Invoke-BridgeJson $Player ('call Language.main.Get ' + $script:alerts[$Kind].Text)
     $name = Invoke-BridgeJson $Player "call $script:cyclopsId SubRoot.GetSubName"
-    $format = Invoke-BridgeJson $Player 'call Language.main.Get Nitrox_CyclopsAlertOutside'
-    $format.Replace('{0}', $name).Replace('{1}', $line)
+    if ([string]::IsNullOrWhiteSpace($name)) {
+        # A new Cyclops has no name until someone names it at its name console
+        (Invoke-BridgeJson $Player 'call Language.main.Get Nitrox_CyclopsAlertOutsideUnnamed').Replace('{0}', $line)
+    }
+    else {
+        (Invoke-BridgeJson $Player 'call Language.main.Get Nitrox_CyclopsAlertOutside').Replace('{0}', $name.Trim()).Replace('{1}', $line)
+    }
 }
 
 <#
@@ -211,7 +216,7 @@ function Show-CyclopsSeenBy {
     param([string]$Player, [string]$Where)
     $entity = Invoke-Bridge $Player "entity $script:cyclopsId" -AllowError
     $loaded = [bool]$entity -and -not $entity.StartsWith('ERR')
-    $lod = if ($loaded) { Get-Sub $Player 'BehaviourLOD.current' } else { '-' }
+    $lod = if ($loaded) { Get-Sub $Player 'SubRoot.LOD.current' } else { '-' }
     $position = [double[]](Get-State $Player).position
     $distance = [math]::Sqrt([math]::Pow($position[0] - $subPosition[0], 2) + [math]::Pow($position[1] - $subPosition[1], 2) + [math]::Pow($position[2] - $subPosition[2], 2))
     Write-Host ("  probe: {0} {1} ({2:0} m from the sub's origin): Cyclops loaded {3}, BehaviourLOD {4}" -f $Player, $Where, $distance, $loaded, $lod)
@@ -292,6 +297,12 @@ try {
         Invoke-Hit 15 'Normal'
         Assert-AliceAlerted 'CreatureAttack' (Watch-Alert 'CreatureAttack')
         $script:lastCreatureAlert = Get-Date
+    }
+
+    Step 'The crew names the Cyclops "Nemo"' {
+        # As the name console does (SubNameInput sets the hull's SubName); the subtitle uses the receiving game's copy
+        foreach ($player in $A, $B) { Invoke-Bridge $player "call $cyclopsId SubName.SetName Nemo" | Out-Null }
+        foreach ($player in $A, $B) { Assert-Equal 'Nemo' (Invoke-BridgeJson $player "call $cyclopsId SubRoot.GetSubName") "$player's game has the sub named Nemo" }
     }
 
     Step 'A fire breaks out: it reaches Alice' {

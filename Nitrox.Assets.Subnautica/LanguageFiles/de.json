@@ -158,5 +158,6 @@
     "Nitrox_HitchLetGo": "Loslassen",
     "Nitrox_StoryGateCureJoin": "{PLAYERS} ist bereit für die Heilung: nimm auch eine Heilkugel",
     "Nitrox_StoryGateCureWait": "Warte, bis {PLAYERS} auch eine Heilkugel nimmt…",
-    "Nitrox_CyclopsAlertOutside": "Zyklop '{0}': {1}"
+    "Nitrox_CyclopsAlertOutside": "Zyklop '{0}': {1}",
+    "Nitrox_CyclopsAlertOutsideUnnamed": "Zyklop: {0}"
 }
