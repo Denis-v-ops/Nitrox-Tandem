@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using Nitrox.Model.DataStructures;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Server.Subnautica.Models.GameLogic;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities;
@@ -14,6 +17,7 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
     private readonly EntityRegistry entityRegistry = entityRegistry;
     private readonly SimulationOwnershipData simulationOwnershipData = simulationOwnershipData;
     private readonly ILogger<EntityMetadataUpdateProcessor> logger = logger;
+    private readonly ConcurrentDictionary<NitroxId, byte> playerEntitiesWithIgnoredMetadata = new();
 
     public async Task Process(AuthProcessorContext context, EntityMetadataUpdate packet)
     {
@@ -51,6 +55,18 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
     {
         stored = metadata;
         relayed = metadata;
+        // A player's entity carries what they wear, which the other games need (COOP_FEATURES_SPEC T3). A game whose player
+        // holds the transient lock on their own entity (the first to join takes it, AssignGlobalRootEntitiesAndGetData)
+        // reads the player's GameObject generically after every health change (the LiveMixin patches) and sends the first
+        // metadata it finds there: the oxygen. That repeats (every 10 s in a test run), so it's logged once per entity.
+        if (entity is PlayerEntity && metadata is not PlayerMetadata)
+        {
+            if (playerEntitiesWithIgnoredMetadata.TryAdd(entity.Id, 0))
+            {
+                logger.ZLogDebug($"Ignoring {metadata.GetType().Name} from {sendingPlayer.Name} for player entity {entity.Id} (logged once)");
+            }
+            return false;
+        }
         switch (metadata)
         {
             case PlayerMetadata playerMetadata:

@@ -69,5 +69,7 @@ public class PlayerMetadataProcessor : EntityMetadataProcessor<PlayerMetadata>
 
         List<TechType> equippedTechTypes = metadata.EquippedItems.Select(x => x.TechType.ToUnity()).ToList();
         remotePlayerId.RemotePlayer.UpdateEquipmentVisibility(equippedTechTypes);
+        // Worn gear isn't part of the copy of the partner's inventory (COOP_FEATURES_SPEC T3)
+        remotePlayerId.RemotePlayer.SetWornItems(metadata.EquippedItems.Select(x => x.Id));
     }
 }

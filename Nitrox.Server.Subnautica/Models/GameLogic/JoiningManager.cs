@@ -7,6 +7,7 @@ using Nitrox.Model.DataStructures.Unity;
 using Nitrox.Model.GameLogic.PlayerAnimation;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Model.Subnautica.MultiplayerSession;
 using Nitrox.Server.Subnautica.Models.AppEvents;
 using Nitrox.Server.Subnautica.Models.Communication;
@@ -198,6 +199,7 @@ internal sealed class JoiningManager(
         List<SimulatedEntity> simulations = entitySimulation.AssignGlobalRootEntitiesAndGetData(player);
 
         player.Entity = wasBrandNewPlayer ? SetupNewPlayerEntity(player) : RespawnExistingEntity(player);
+        RestoreWornItemsMetadata(player);
 
         // Position only changes with the player's own packets, but inside a Cyclops the player entity is a child of the
         // sub's entity and follows it. A passenger who left a Cyclops that the partner then drove on comes back inside it,
@@ -286,6 +288,34 @@ internal sealed class JoiningManager(
             logger.ZLogError($"Unable to find player entity for {player.Name}. Re-creating one");
             return SetupNewPlayerEntity(player, true);
         }
+    }
+
+    /// <summary>
+    ///     The player entity's metadata tells the other games what this player wears, so their copy of the inventory leaves
+    ///     it out (COOP_FEATURES_SPEC T3). It is rebuilt from <see cref="Player.EquippedItems" />, what the player's own game
+    ///     equips at join (<c>InitialPlayerSync.EquippedItems</c>), because saves from before
+    ///     <c>EntityMetadataUpdateProcessor</c> refused other metadata on a player entity may hold the player's oxygen there
+    ///     instead.
+    /// </summary>
+    private void RestoreWornItemsMetadata(Player player)
+    {
+        List<PlayerMetadata.EquippedItem> equippedItems = [];
+        foreach (KeyValuePair<string, NitroxId> slot in player.EquippedItems)
+        {
+            if (entityRegistry.TryGetEntityById(slot.Value, out Entity? item))
+            {
+                equippedItems.Add(new PlayerMetadata.EquippedItem(slot.Value, slot.Key, item.TechType));
+            }
+            else
+            {
+                logger.ZLogWarning($"{player.Name} wears {slot.Value} in slot {slot.Key}, which the server doesn't know");
+            }
+        }
+        if (player.Entity.Metadata is not PlayerMetadata)
+        {
+            logger.ZLogInformation($"Restored what {player.Name} wears ({equippedItems.Count} items) in their entity's metadata, which held {player.Entity.Metadata?.GetType().Name ?? "nothing"}");
+        }
+        player.Entity.Metadata = new PlayerMetadata(equippedItems);
     }
 
     private void BroadcastPlayerJoined(Player player)

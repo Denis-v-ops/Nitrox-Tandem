@@ -47,6 +47,8 @@ public class RemotePlayer : INitroxPlayer
     private bool cinematicFollowsMovement;
     /// <summary>Where the arms aim a held tool, a child of <see cref="Body" /> (COOP_FEATURES_SPEC R2d, <see cref="SetupLookTarget" />).</summary>
     private Transform lookTarget = null!;
+    /// <summary>The ids in the partner's <c>PlayerMetadata.EquippedItems</c> as last received, see <see cref="SetWornItems" />.</summary>
+    private HashSet<NitroxId> wornItemIds = [];
 
     public PlayerContext PlayerContext { get; }
     public GameObject? Body { get; private set; }
@@ -55,7 +57,20 @@ public class RemotePlayer : INitroxPlayer
     public CapsuleCollider Collider { get; private set; }
     public ArmsController ArmsController { get; private set; }
     public AnimationController AnimationController { get; private set; }
+
+    /// <summary>
+    ///     This game's copy of what the partner carries: their inventory items without the ones they wear
+    ///     (<see cref="WornItems" />). It is 6×8 like their own inventory and packs the same way, so its
+    ///     <c>HasRoomFor</c> answers as their game would. The give screen shows it (COOP_FEATURES_SPEC T3).
+    /// </summary>
     public ItemsContainer Inventory { get; private set; }
+
+    /// <summary>
+    ///     The partner's inventory items that their <c>PlayerMetadata.EquippedItems</c> lists as worn. Equipping only changes
+    ///     that metadata (the item stays an <c>InventoryItemEntity</c> of the player), so this game would otherwise keep worn
+    ///     gear in <see cref="Inventory" />, where the give screen showed it and the room check counted it.
+    /// </summary>
+    public ItemsContainer WornItems { get; private set; }
     public Transform ItemAttachPoint { get; private set; }
     public RemotePlayerVitals vitals { get; private set; }
 
@@ -176,6 +191,10 @@ public class RemotePlayer : INitroxPlayer
         Transform inventoryTransform = new GameObject("Inventory").transform;
         inventoryTransform.SetParent(Body.transform);
         Inventory = new ItemsContainer(6, 8, inventoryTransform, $"NitroxInventoryStorage_{PlayerName}", null);
+        Transform wornItemsTransform = new GameObject("WornItems").transform;
+        wornItemsTransform.SetParent(Body.transform);
+        // Roomy enough for every equipment slot; only Nitrox adds to it (UnsafeAdd, no room check)
+        WornItems = new ItemsContainer(8, 8, wornItemsTransform, $"NitroxWornItems_{PlayerName}", null);
 
         ItemAttachPoint = PlayerModel.transform.Find(PlayerEquipmentConstants.ITEM_ATTACH_POINT_GAME_OBJECT_NAME);
 
@@ -654,6 +673,43 @@ public class RemotePlayer : INitroxPlayer
     {
         Equipment = equippedItems;
         PlayerModelManager.UpdateEquipmentVisibility(equipmentVisibilityHandlers, equippedItems);
+    }
+
+    /// <summary>
+    ///     Which of the partner's items they wear changed (their <c>PlayerMetadata</c>): what they put on leaves the copy of
+    ///     their inventory for <see cref="WornItems" />, what they took off goes back. Items that arrive later find their
+    ///     place by <see cref="ContainerFor" />, so the metadata may come before the items (a body spawned at join gets its
+    ///     metadata before its children) or after them (the partner equips something).
+    /// </summary>
+    public void SetWornItems(IEnumerable<NitroxId> itemIds)
+    {
+        wornItemIds = new HashSet<NitroxId>(itemIds);
+        if (!Body || Inventory == null || WornItems == null)
+        {
+            return;
+        }
+        List<InventoryItem> items = [.. Inventory, .. WornItems];
+        foreach (InventoryItem item in items)
+        {
+            if (!item.item)
+            {
+                continue;
+            }
+            ItemsContainer container = ContainerFor(item.item);
+            if (!ReferenceEquals(item.container, container))
+            {
+                ItemContainers.AddFromRemote(container, item.item, Body);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Where one of the partner's items belongs in this game: <see cref="WornItems" /> if they wear it, else
+    ///     <see cref="Inventory" />.
+    /// </summary>
+    public ItemsContainer ContainerFor(Pickupable pickupable)
+    {
+        return pickupable.TryGetNitroxId(out NitroxId id) && wornItemIds.Contains(id) ? WornItems : Inventory;
     }
 
     /// <summary>

@@ -119,7 +119,7 @@ public sealed class GiveItemAction(IPacketSender packetSender, Entities entities
             return false;
         }
         // The copy holds the same items as the partner's inventory and packs them the same way, so it has room exactly
-        // when the partner has. It also holds what the partner wears, so it errs on the side of "no room".
+        // when the partner has. What the partner wears isn't in it (RemotePlayer.WornItems).
         if (!partner.Partner.Inventory.HasRoomFor(pickupable))
         {
             refusal = Language.main.Get("Nitrox_GiveItemNoRoom").Replace("{PLAYER}", partner.Partner.PlayerName);
