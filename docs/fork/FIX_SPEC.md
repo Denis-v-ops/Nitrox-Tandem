@@ -1140,6 +1140,52 @@ part, failed 11 of 21 (see above).
 **Not verified:** windowed after the fix (the real burps while the partner looks, how the copies look). Details in
 COOP_FEATURES_SPEC G3c.
 
+## S18: The crush-depth alarm and the crush creak play for both players
+
+Playtest report (2026-12-06): "Crushing depth (e.g. Seamoth) plays for both players, not the one being crushed."
+Decision: the crush alarm (voice line and subtitle) and the crush-damage creak are only for whoever is in that vehicle:
+the pilot of a Seamoth or Prawn, everyone aboard a Cyclops. A partner elsewhere, or swimming next to it, gets none of it.
+Fixed on branch `fix/crush-alarm-occupant`.
+
+**Cause** (game code read, measured windowless with the bridge):
+- Vehicles are global roots, so every game has every vehicle loaded and runs its crush logic, wherever its own player is.
+- The alarm: `DepthAlarms.Start` adds a `ConditionRules` condition (can take crush damage and depth > crush depth) whose
+  `WhenBecomesTrue` calls `crushDepthNotification.Play(crushDepth)`. `VoiceNotification.Play` does `Subtitles.Add` and
+  `FMODUWE.PlayOneShot` with no check for who is aboard. The instances, read in game: Seamoth `WarningCrushDepth`,
+  `event:/sub/seamoth/crush_depth_warning` (min interval 20 s); Prawn `CrushDepthNow`, `event:/sub/seamoth/crush_depth_update`
+  (its prefab wires that line, interval 0); Cyclops `WarningCrushDepth`, `event:/sub/cyclops/AI_depth_warning_2` (20 s).
+  These play outside `VoiceNotificationManager`, which already limits the Cyclops' other lines to `currentSub`.
+- The creak: `CrushDamage.CrushDamageUpdate` (every `crushPeriod`, 3 s) calls `liveMixin.TakeDamage(damagePerCrush, ...)`
+  and then `soundOnDamage.Play()` (`event:/sub/seamoth/crush_damage`, Seamoth and Prawn; the Cyclops has none). The
+  sound whitelist relays that emitter (`true;true;50`), so each game played its own creak and the other game's relayed
+  one: two per crush in both games (measured: 8 creaks in 10 s with 4 crushes, in the pilot's game and in the game of a
+  partner 1.4 km away). The `No NitroxEntity found for event:/sub/seamoth/crush_damage` warning in the players' log
+  (a loaded Seamoth's emitter starting before its id is set) means `FMOD_CustomEmitter_Start_Patch` didn't register that
+  emitter for the relay at start (read in code, not reproduced); it isn't the cause of the report.
+- **No double damage.** The game that doesn't simulate the vehicle runs `CrushDamageUpdate` too, but
+  `LiveMixin_TakeDamage_Patch` skips `TakeDamage` on a vehicle or Cyclops without the local game holding its lock
+  (`LiveMixinManager.ShouldApplyNextHealthUpdate`), and the health reaches it as metadata. Measured on `coop`, no-damage
+  cheat off in both games: a piloted Seamoth at 230 m lost 20 HP every 3.0 s (200 to 60 in 19 s) in both games with Bob
+  1.46 km away, and 20 per 2.9 s with Bob 5 m away; a Cyclops at its (lowered) crush depth lost 20 per 3 s with its
+  lock holder 450 m away. That is `damagePerCrush` / `crushPeriod`, the single-player rate.
+
+**Fix:**
+- `NitroxClient/GameLogic/VehicleAudience.cs`: `IsLocalPlayerAboard(part)`: pilots that Seamoth or Prawn
+  (`Player.GetVehicle`), or is aboard that Cyclops (`Player.currentSub`).
+- `VoiceNotification_Play_CrushDepth_Patch` (Prefix on `VoiceNotification.Play(object[])`): an instance that is its
+  object's `DepthAlarms.crushDepthNotification` plays only if the local player is aboard. No other voice line is touched.
+- `CrushDamage_CrushDamageUpdate_Patch` (Transpiler, +1 instruction): `soundOnDamage.Play()` becomes
+  `PlayForOccupants(soundOnDamage, this)`, which plays only if the local player is aboard and doesn't send it (each game
+  with a player aboard plays its own). The damage is unchanged, also for an empty or parked vehicle, applied once by its
+  simulator. The whitelist row for `crush_damage` is now unused for this emitter (left as it is).
+
+**Verified:** see the Log.
+
+**Not verified:** heard with sound (windowless games are muted; the checks read which events start and the subtitle
+line). Whether `AI_depth_warning_2` and `crush_depth_warning` are 2D or 3D events wasn't read; it doesn't change the
+fix. The Prawn and Cyclops checks lower the crush depth through the bridge (`SetExtraCrushDepth`, in both games) instead
+of diving to 900 m and 500 m.
+
 ---
 
 ## After the top 10 (Tier 1, in rough order)
