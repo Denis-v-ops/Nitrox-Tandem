@@ -912,6 +912,58 @@ These runs used a world a few hundred seconds old. Snapshot times were floats of
 step by 15.6 ms after 36 h of play: [MULTINAUGHTICA_SPEC.md](MULTINAUGHTICA_SPEC.md) M6 (doubles, and this scenario
 in a world aged 40 h: `M6-AgedWorldMovement.ps1`, `S13-CyclopsMovement.ps1 -AgeWorldSeconds`).
 
+## S13b: Walking in the Cyclops looks like a lower frame rate
+
+**Report** (the two players, Cyclops era, 2026-12-06): "moving around in the Cyclops feels very odd / laggy, as if
+we moved with a lower refresh rate and were glued to the surface". Asked to narrow it down, they picked: the view
+steps while walking (turning stays smooth), and walking feels sticky. Driving and watching the partner weren't picked.
+
+**Root cause (code, then measured):**
+- `CyclopsMotor.Setup` made the player's rigidbody non-kinematic. `PlayerController` runs the active motor in
+  `FixedUpdate` when the body isn't kinematic and in `Update` when it is (game:PlayerController.cs, `FixedUpdate` /
+  `Update`). So the Cyclops motor moved the pawn on the physics tick only, 50 Hz while aboard
+  (`Player_RequiresHighPrecisionPhysics_Patch` keeps the fixed step at 0.02 s, game:MainGameController.cs
+  `UpdateFixedTimestep`), and `NitroxCyclops.Update` copied that to the player every frame. At 115–120 fps the view stood
+  still on more than half the frames and jumped on the rest. The game's own walking (`GroundMotor`) is kinematic and runs
+  every frame.
+- "Sticky" has no separate cause in the numbers: speed, time to speed and stop distance were already identical to
+  walking in a base. The stepping itself reads as heavy and laggy.
+- `Player.wantInterpolate` was switched off aboard, presumably so the non-kinematic body didn't get interpolated
+  (`Player.FixedUpdate`). That flag also decides a vehicle's interpolation when piloting starts
+  (game:Vehicle.cs `OnPilotModeBegin`), so a Seamoth entered from the Cyclops' bay had none (code read, not measured).
+
+**Fix:** `CyclopsMotor` keeps the body kinematic, as the game's walking does, so `PlayerController.Update` runs it
+every frame with `Time.deltaTime`, and it copies the pawn to the player right after the move
+(`CyclopsPawn.MaintainPosition`) instead of waiting for `NitroxCyclops.Update`. `Player.wantInterpolate` is no longer
+touched. The pawn, the virtual Cyclops and the collisions are unchanged.
+
+**Verification:** windowed `tools/scenarios/S13b-CyclopsWalkSmooth.ps1` (new; frame timing needs windowed games, AGENTS
+§4). Per walk it records the player's local track every frame and compares the Cyclops with a base room (the game's
+`GroundMotor`): top speed, time to 90 % of it, stop distance, jump height, and the share of frames in which the view
+didn't move while walking at speed. Then it records the view standing and walking while the partner drives, while
+piloting, and as a passenger while the other pilots (each checked to have moved at least 2 m).
+
+| Case (both games at 112–120 fps) | Stalled frames, `coop` | After |
+|---|---|---|
+| Walking in a base room (reference) | 0 % | 0 % |
+| Walking in the parked Cyclops | **57 %** | 0 % |
+| Walking while the partner drives | **39–56 %** (two runs) | 0 % |
+| Standing while the partner drives | 0 % | 0 % |
+| Piloting; passenger while the other pilots | 7 % (run 1; run 2's sub didn't move) | 0 % |
+
+Base vs Cyclops after the fix: speed 3.50 vs 3.50 m/s, time to 90 % speed 110 vs 110 ms, stop 0.135 vs 0.144 m, jump
+0.94 vs 1.02 m (before: the same speed, time and stop; jump 1.05 m). `dotnet test`: 788 pass, 13 skipped.
+
+Regressions on the fix: windowless S6 `InteriorStateHolds` PASS (14 checks, hatch cycles) and T4 `CyclopsCrew` PASS
+(56); windowed S13 `CyclopsMovement` 59 of 60: every path, stall, hand-over, docked-Seamoth and passenger check passed
+(a passenger walked 10.6 m in the moving sub without falling through, the partner saw him within 0.09 m). The 60th, the
+rejoin after a restart, didn't run: Bob's game crashed in the NVIDIA driver while loading (`nvwgf2umx`, before
+joining), as one baseline launch did.
+
+**Not verified:** the jump is about 8 % higher in the Cyclops than in a base, before and after; not investigated.
+Footstep sounds and the head bob, which read the motor's velocity, were not checked by ear or eye. Below 50 fps the
+motor now steps with the frame like the game's own walking (not measured).
+
 ## S16: Leviathans: the partner sees one elsewhere, or not at all
 
 **Report** (a player on r/SubnauticaNitrox, upstream Nitrox): "Leviathans aren't synced, so when I see one my friend
@@ -1285,3 +1337,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-11-03 | S17 | Windowed re-check on the merged build (with MULTINAUGHTICA M2, whose own baby fix was folded into this one): `G3c-CureTogether.ps1 -Natural` PASS, 33 checks |
 | 2026-11-03 | S15d | With MULTINAUGHTICA_SPEC M5 merged: the latched player's hits are applied in the simulating game, whose `FleeOnDamage` (threshold 4; a punch does 3) makes the bleeder let go after two punches with 4 of 10 health, as in the game, where before M5 the copy took every hit and died. `S15d-BleederOnPartner.ps1` checks the knock-off and the same health in both games | L3 windowless PASS (53 checks) on `multinaughtica` @ `797dad49` |
 | 2026-12-06 | S18 (new) | Branch `fix/crush-alarm-occupant`. Playtest report: the crush-depth alarm played for both players. `VehicleAudience.IsLocalPlayerAboard` (pilot of that Seamoth/Prawn, aboard that Cyclops); `VoiceNotification_Play_CrushDepth_Patch` plays a `DepthAlarms.crushDepthNotification` only for a player aboard; `CrushDamage_CrushDamageUpdate_Patch` (transpiler) plays the crush creak only for a player aboard and no longer relays it. Damage unchanged. No double damage (measured, see S18) | L3 windowless `S18-CrushAlarmOccupant.ps1`: **PASS, 59 checks** (fresh world): the alarm sound and subtitle only in the pilot's game (Seamoth with the partner 1.4 km away and 5 m away, the partner as pilot, Prawn) or the crew's (Cyclops: one aboard, then both); none for an empty Seamoth; one creak per crush (3–4 in 10 s) for the pilot, none in the other game; 20 HP per 3 s (Prawn 10) in both games, also empty. **Negative control** on `coop` (`-NoLaunch` on a probe world): FAIL, 27 of 59 (the partner got the alarm and subtitle, every game two creaks per crush; hull single rate); its Cyclops sound counts were void (a second Cyclops spawned into the probe's and flooded the sound buffer with impacts), its subtitle checks failed as expected. `dotnet test`: 789 pass, 13 skipped. Not heard with sound |
+| 2026-12-06 | S13b (new) | Branch `fix/cyclops-walking`. The players reported walking in the Cyclops as a low frame rate and sticky. `CyclopsMotor` ran on the physics tick (non-kinematic body, `PlayerController.FixedUpdate`); now kinematic and every frame, the pawn copied right after the move, `Player.wantInterpolate` untouched. New windowed `S13b-CyclopsWalkSmooth.ps1` + `S13Analysis.Walk/StillFrames`. | Windowed S13b: stalled frames 57 % (parked walk) and 39–56 % (walking in the moving sub) -> 0 % in every case; speed, time to speed, stop distance equal to a base room before and after; PASS 23 checks. `dotnet test` 788 pass. S6 PASS (14), T4 PASS (56) windowless; S13 windowed 59/60 (the rejoin didn't run: driver crash at Bob's restart; then not enough RAM free for a rerun). |

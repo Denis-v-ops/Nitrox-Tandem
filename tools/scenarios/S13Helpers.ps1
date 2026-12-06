@@ -422,6 +422,108 @@ public static class S13Analysis
     }
 
     /// <summary>
+    ///     How a walk feels, from a local-position column (e.g. "lx", the player relative to the sub or base): input held
+    ///     from inputOn to inputOff (ms), then a jump at jumpAt. Speeds are horizontal (x, z of that frame) and measured over
+    ///     a 100 ms window, so they don't depend on how often the position changes; the per-frame steps are what the screen
+    ///     shows (stallShare: frames that didn't move while walking at speed; FIX_SPEC S13b).
+    /// </summary>
+    public static Dictionary<string, object> Walk(S13Track track, string field, double inputOn, double inputOff, double jumpAt, double jumpEnd)
+    {
+        double[] t = track.Times;
+        double[][] rows = track.Rows;
+        int c = track.Col(field);
+        Func<double, double> speedAt = time =>
+        {
+            double[] a, b;
+            if (!At(t, rows, c, time, out b) || !At(t, rows, c, time - 100, out a)) { return double.NaN; }
+            double dx = b[0] - a[0], dz = b[2] - a[2];
+            return Math.Sqrt(dx * dx + dz * dz) / 0.1;
+        };
+        double[] origin;
+        At(t, rows, c, inputOn, out origin);
+        // First frame that moved 1 cm from where the walk started: the bridge applies the input a frame or two after inputOn
+        double start = double.NaN;
+        for (int i = 0; i < t.Length && origin != null; i++)
+        {
+            if (t[i] < inputOn || t[i] > inputOff) { continue; }
+            double dx = rows[i][c] - origin[0], dz = rows[i][c + 2] - origin[2];
+            if (Math.Sqrt(dx * dx + dz * dz) > 0.01) { start = t[i]; break; }
+        }
+        List<double> steady = new List<double>();
+        for (double time = start + 600; time <= inputOff; time += 10)
+        {
+            double s = speedAt(time);
+            if (!double.IsNaN(s)) { steady.Add(s); }
+        }
+        double top = Percentile(steady, 0.5);
+        double t90 = double.NaN;
+        for (double time = start; time <= inputOff; time += 5)
+        {
+            if (speedAt(time) >= 0.9 * top) { t90 = time - start; break; }
+        }
+        double[] atOff, rest;
+        double stop = double.NaN;
+        if (At(t, rows, c, inputOff, out atOff) && At(t, rows, c, Math.Min(jumpAt, inputOff + 1400), out rest))
+        {
+            stop = Math.Sqrt(Math.Pow(rest[0] - atOff[0], 2) + Math.Pow(rest[2] - atOff[2], 2));
+        }
+        double[] beforeJump;
+        double apex = double.NaN;
+        if (At(t, rows, c, jumpAt, out beforeJump))
+        {
+            double highest = beforeJump[1];
+            for (int i = 0; i < t.Length; i++)
+            {
+                if (t[i] >= jumpAt && t[i] <= jumpEnd && rows[i][c + 1] > highest) { highest = rows[i][c + 1]; }
+            }
+            apex = highest - beforeJump[1];
+        }
+        // Per-frame horizontal steps while at speed
+        int moving = 0, still = 0;
+        for (int i = 1; i < t.Length; i++)
+        {
+            if (t[i] < start + 600 || t[i] > inputOff) { continue; }
+            double dx = rows[i][c] - rows[i - 1][c], dz = rows[i][c + 2] - rows[i - 1][c + 2];
+            moving++;
+            if (Math.Sqrt(dx * dx + dz * dz) < 0.001) { still++; }
+        }
+        Dictionary<string, object> frames = Frames(track, start, inputOff);
+        return new Dictionary<string, object>
+        {
+            { "topSpeed", R(top, 3) },
+            { "t90Ms", R(t90, 0) },
+            { "stopDist", R(stop, 3) },
+            { "jumpApex", R(apex, 3) },
+            { "steadyFrames", moving },
+            { "stallShare", moving > 0 ? R((double)still / moving, 3) : double.NaN },
+            { "fps", frames["fps"] }
+        };
+    }
+
+    /// <summary>
+    ///     Share of frames in which a column (e.g. "px", the world position) didn't move between from and to: for a camera
+    ///     carried by a moving sub, what the screen shows (FIX_SPEC S13b).
+    /// </summary>
+    public static Dictionary<string, object> StillFrames(S13Track track, string field, double from, double to)
+    {
+        double[] t = track.Times;
+        int c = track.Col(field);
+        int frames = 0, still = 0, first = -1, last = -1;
+        for (int i = 1; i < t.Length; i++)
+        {
+            if (t[i] < from || t[i] > to) { continue; }
+            frames++;
+            if (first < 0) { first = i; }
+            last = i;
+            if (Dist(Vec(track.Rows[i], c), Vec(track.Rows[i - 1], c)) < 0.001) { still++; }
+        }
+        Dictionary<string, object> result = Frames(track, from, to);
+        result["stallShare"] = frames > 0 ? R((double)still / frames, 3) : double.NaN;
+        result["moved"] = first >= 0 ? R(Dist(Vec(track.Rows[first], c), Vec(track.Rows[last], c)), 2) : 0;
+        return result;
+    }
+
+    /// <summary>
     ///     Clock check: the smallest positive step of the wall-clock column (its resolution) and the median offset between
     ///     the wall clock and the performance counter (equal across games when both clocks are shared by the processes).
     /// </summary>
