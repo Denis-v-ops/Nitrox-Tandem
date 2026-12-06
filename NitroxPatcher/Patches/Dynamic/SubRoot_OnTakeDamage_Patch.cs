@@ -34,12 +34,14 @@ internal sealed partial class SubRoot_OnTakeDamage_Patch : NitroxPatch, IDynamic
     }
 
     /// <summary>
-    /// COOP_FEATURES_SPEC T6: the hit's creature and hull warnings also go to the sub's crew outside it (the lock holder's
-    /// game sends them; <see cref="CyclopsAlerts" /> checks the lock, so a destroyed-sub replay elsewhere sends nothing).
+    /// COOP_FEATURES_SPEC T6: the hit's creature and hull warnings also go to the sub's crew outside it (only the lock
+    /// holder's game sends them, <see cref="CyclopsAlerts" /> checks the lock). Not for the replay of a destruction that
+    /// happened in another game (<see cref="EntityDestroyedProcessor" />, health already 0): its abandon ship went out when
+    /// the hull gave out there, and this game may hold the lock by now.
     /// </summary>
     public static void Postfix(SubRoot __instance, DamageInfo damageInfo, float __state, bool __runOriginal)
     {
-        if (__runOriginal)
+        if (__runOriginal && damageInfo.type != EntityDestroyedProcessor.DAMAGE_TYPE_RUN_ORIGINAL)
         {
             Resolve<CyclopsAlerts>().OnSubDamaged(__instance, damageInfo, __state);
         }

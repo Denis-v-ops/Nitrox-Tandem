@@ -21,7 +21,7 @@ namespace Nitrox.Server.Subnautica.Models.GameLogic;
 ///         <item>
 ///             Only the game holding the sub's lock applies damage to it and starts its fires, so that game sends
 ///             <see cref="CyclopsAlert" />. The server takes it only from the lock holder, at most once per sub and kind
-///             in <see cref="COOLDOWN_MS" /> (abandon ship always), and sends it to every online crew member who isn't
+///             in <see cref="COOLDOWN_MS" />, and sends it to every online crew member who isn't
 ///             in the sub and is within <see cref="SubnauticaServerOptions.CyclopsAlertRange" /> of it by the server's
 ///             positions, the sender included. Players aboard hear the game's own line.
 ///         </item>
@@ -127,10 +127,6 @@ internal sealed class CyclopsAlertService(IPacketSender packetSender, PlayerMana
         if (simulationOwnershipData.GetPlayerForLock(alert.CyclopsId) != sender)
         {
             return AlertResult.NotTheLockHolder;
-        }
-        if (alert.Kind == CyclopsAlertKind.AbandonShip)
-        {
-            return AlertResult.Sent;
         }
         long now = TickCount();
         lock (gate)

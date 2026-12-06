@@ -16,8 +16,8 @@ namespace Nitrox.Test.Server.Headless;
 ///     COOP_FEATURES_SPEC T6: a Cyclops' critical warnings reach its crew outside it (L2, real server and protocol). The
 ///     lock holder's game sends <see cref="CyclopsAlert" />; the server passes it on to the players who last stood in that
 ///     Cyclops, aren't in it and are within <see cref="SubnauticaServerOptions.CyclopsAlertRange" />, the sender included.
-///     Nobody aboard, nobody far away, nobody who was never aboard; only from the lock holder; one per sub and kind in 5 s
-///     (abandon ship always); the crew survives a restart. Each "never received" is proven by a later alert of another kind
+///     Nobody aboard, nobody far away, nobody who was never aboard; only from the lock holder; one per sub and kind in 5 s;
+///     the crew survives a restart. Each "never received" is proven by a later alert of another kind
 ///     that does arrive. Without <c>CyclopsAlertProcessor</c> the default processor would relay every alert to everyone
 ///     else, aboard and far away included.
 /// </summary>
@@ -76,7 +76,7 @@ public class CyclopsAlertsOutsideTest
     }
 
     [TestMethod]
-    public async Task Alert_OnlyFromTheLockHolder_OncePer5s_AbandonShipAlways_AndTheOptionTurnsItOff()
+    public async Task Alert_OnlyFromTheLockHolder_OncePer5sPerKind_AndTheOptionTurnsItOff()
     {
         await using ServerHarness server = await ServerHarness.StartAsync("L2-CyclopsAlertsRules");
         FakePlayer alice = await server.JoinAsync("Alice");
@@ -107,10 +107,10 @@ public class CyclopsAlertsOutsideTest
         bob.Send(new CyclopsAlert(cyclopsId, CyclopsAlertKind.CreatureAttack));
         await ServerHarness.WaitUntilAsync(() => alice.ReceivedOf<CyclopsAlert>().Count(p => p.Kind == CyclopsAlertKind.CreatureAttack) == 2, "a bite 5 s after the first is sent again");
 
-        // Abandon ship is never held back
+        // Abandon ship too: a sub gives out once, a second one within 5 s is a copy
         bob.Send(new CyclopsAlert(cyclopsId, CyclopsAlertKind.AbandonShip));
         bob.Send(new CyclopsAlert(cyclopsId, CyclopsAlertKind.AbandonShip));
-        await ServerHarness.WaitUntilAsync(() => alice.ReceivedOf<CyclopsAlert>().Count(p => p.Kind == CyclopsAlertKind.AbandonShip) == 2, "both abandon-ship alerts arrive");
+        await alice.WaitForAsync<CyclopsAlert>(p => p.Kind == CyclopsAlertKind.AbandonShip);
 
         // The option off: nothing; on again: the next one arrives
         IOptions<SubnauticaServerOptions> options = server.Get<IOptions<SubnauticaServerOptions>>();
@@ -121,6 +121,7 @@ public class CyclopsAlertsOutsideTest
         bob.Send(new CyclopsAlert(cyclopsId, CyclopsAlertKind.Fire));
         await alice.WaitForAsync<CyclopsAlert>(p => p.Kind == CyclopsAlertKind.Fire);
         alice.ReceivedOf<CyclopsAlert>().Should().NotContain(p => p.Kind == CyclopsAlertKind.HullCritical, "the option was off");
+        alice.ReceivedOf<CyclopsAlert>().Should().ContainSingle(p => p.Kind == CyclopsAlertKind.AbandonShip, "the second abandon ship came within 5 s");
 
         // Not a Cyclops: dropped
         NitroxId seamothId = new();
