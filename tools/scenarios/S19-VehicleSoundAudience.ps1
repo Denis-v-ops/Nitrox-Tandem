@@ -16,15 +16,15 @@
     -BobNear: during the Cyclops group Bob floats 15 m beside the hull instead (3D sounds may reach him there; a 2D sound
     or a subtitle may not).
     Then Bob boards the Cyclops and Alice docks again: Bob, aboard, hears the docking.
-    -Assert checks every action: Bob's game, 550 m away, starts nothing he can hear (Alice's own game still plays the
-    docking, Bob's does while he is aboard). Without it the run only reports.
+    Every action is checked: Bob's game, 550 m away, starts nothing he can hear (Alice's own game still plays the
+    docking, Bob's does while he is aboard). -ReportOnly only reports.
 
     Negative control (coop + S18, before S19's fix): the Seamoth docking in the Cyclops plays event:/sub/seamoth/dock
     (2D) in Bob's game 560 m away.
 
     Starts a fresh world and two games (windowless with $env:NITROX_WINDOWLESS = 1), unless -NoLaunch. Debug build.
 #>
-param([switch]$NoLaunch, [switch]$Keep, [switch]$Assert,
+param([switch]$NoLaunch, [switch]$Keep, [switch]$ReportOnly,
     # Open water over the Grassy Plateaus (T4, S13, M1)
     [double[]]$CyclopsArea = @(263, -45, 64),
     # Bob, uninvolved: above the wreck at (-33, -25, -398), 550 m from $CyclopsArea and 710 m from the moonpool
@@ -36,6 +36,7 @@ param([switch]$NoLaunch, [switch]$Keep, [switch]$Assert,
     [string]$Trace,
     # Cyclops group: Bob floats 15 m beside the hull instead of far away (then only 2D sounds and subtitles count as wrong)
     [switch]$BobNear)
+$Assert = -not $ReportOnly
 
 . (Join-Path $PSScriptRoot 'ScenarioHelpers.ps1')
 . (Join-Path $PSScriptRoot 'BaseEquipmentHelpers.ps1')
