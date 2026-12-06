@@ -1044,8 +1044,9 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
     not for 2×2. Neither copy had stale items: their ids were exactly the server's children of the player.
   - **Second cause, in the save:** player A's entity carried `OxygenMetadata` instead of `PlayerMetadata`, so B's game
     didn't know what A wears at all (`RemotePlayer.Equipment` empty, A shown without gear). The player who joins first
-    gets a transient lock on every global root entity, their own player entity included
-    (`EntitySimulation.AssignGlobalRootEntitiesAndGetData`). After a health change, `LiveMixin_TakeDamage_Patch` /
+    gets a transient lock on every global root entity nobody holds, their own player entity included
+    (`EntitySimulation.AssignGlobalRootEntitiesAndGetData`; `SimulationOwnershipData.TryToAcquire` doesn't hand a held
+    transient lock to a later joiner; code read, matches both runs). After a health change, `LiveMixin_TakeDamage_Patch` /
     `LiveMixin_AddHealth_Patch` send the metadata of a locked entity's GameObject, and
     `EntityMetadataManager.Extract(GameObject)` returns the first component with an extractor: on the player that is
     `Oxygen`, before `Player` (component list read in game). Seen in game: re-equipping put `PlayerMetadata` on the
