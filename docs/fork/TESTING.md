@@ -150,7 +150,12 @@ tools\bridge.ps1 Bob animator <alicePlayerId>          # Animator parameters and
   and `PlayUI`, FMODUnity's `StudioEventEmitter.Play`, `FMODUWE.PlayOneShotImpl`, the PDA voice (`SoundQueue.Play`) and
   the raw event instances `FMODEmitterController` starts for other players' sounds. Not recorded: game code that calls
   `EventInstance.start()` itself. Windowless games are muted on the master channel group only, so events still start.
-  `sounds clear` empties it.
+  `sounds clear` empties it. Each entry also has `is3D` and `maxDistance` (the event's description), `volume` where
+  known (Nitrox scales some of a partner's vehicle sounds by distance that way) and `audible`: a 2D event anywhere, a 3D
+  one within its maximum distance of the local player, unless its volume is 0 (relayed copies use the whitelist radius
+  as maximum distance instead, not reflected here). `sounds describe <path>` gives the first two for any event;
+  `sounds trace <text|off>` adds a `stack` (the code that started it) to entries whose path contains the text. Subtitle lines added by key
+  (`Subtitles.Add`, what voice notifications call) are recorded too, source `Subtitles.Add`, the key as path.
 - **`pdaqueue`**: `PDASounds.queue`: the voice line playing (`current`, position, length) and the waiting ones. Lines
   that already played: `sounds 600 SoundQueue`.
 - **`animator <target> [all]`**: every parameter of the target's `Animator` with its value, and the clips playing per
@@ -356,7 +361,9 @@ tools\run-suite.ps1 -Windowless
     effects (`OnPreRender`) never run.
   - Animation events don't fire (seen 2026-11-02): a flare drawn and "thrown" with `hold none 0.3 RightHand` never
     left the hand, because the throw comes from `Flare.OnToolUseAnim`, an animation event. Call such methods through the
-    bridge (`call <id> Flare.OnToolUseAnim player`).
+    bridge (`call <id> Flare.OnToolUseAnim player`). Not all of them, though: the Cyclops bay's docking clip did fire its
+    `AnimationSound` event windowless in both games (FIX_SPEC S19, 2026-12-06; that animator runs as `AlwaysAnimate`),
+    while its undocking event never started. Check with `sounds` before assuming either way.
   - The cursor can't lock (seen 2026-11-02, F2), so during scripts' `Update` the game treats a menu as open and
     `AvatarInputHandler.IsEnabled()` is false: input-driven code in `Update` (e.g. the ping key) refuses to run. Run that
     `Update` from the bridge between frames instead (`F2-ContextPings.ps1` calls `PlayerPingManager.instance.Update`).

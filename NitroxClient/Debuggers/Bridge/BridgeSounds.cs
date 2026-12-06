@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using NitroxClient.GameLogic.FMOD;
 using NitroxClient.GameLogic.PlayerLogic;
 using NitroxClient.MonoBehaviours;
 using UnityEngine;
@@ -22,12 +23,23 @@ public static class BridgeSounds
     private const int CAPACITY = 512;
     private static readonly Queue<Entry> entries = new();
     private static readonly object entriesLock = new();
+    private static string? traceFilter;
 
     public static void Record(string source, string? path, Component? emitter)
     {
         try
         {
-            Record(source, path, emitter ? emitter!.transform.position : null, emitter ? emitter!.gameObject : null);
+            // Nitrox scales some sounds of other players' vehicles by distance through the instance's volume (e.g. SeaMothMovementReplicator)
+            float? volume = null;
+            if (emitter is FMOD_CustomEmitter customEmitter && customEmitter.GetEventInstance().getVolume(out float customVolume, out float _) == FMOD.RESULT.OK)
+            {
+                volume = customVolume;
+            }
+            else if (emitter is FMOD_StudioEventEmitter studioEmitter && studioEmitter.evt.getVolume(out float studioVolume, out float _) == FMOD.RESULT.OK)
+            {
+                volume = studioVolume;
+            }
+            Record(source, path, emitter ? emitter!.transform.position : null, emitter ? emitter!.gameObject : null, volume);
         }
         catch (Exception ex)
         {
@@ -35,7 +47,7 @@ public static class BridgeSounds
         }
     }
 
-    public static void Record(string source, string? path, Vector3? position, GameObject? owner = null)
+    public static void Record(string source, string? path, Vector3? position, GameObject? owner = null, float? volume = null)
     {
         try
         {
@@ -45,7 +57,8 @@ public static class BridgeSounds
                 Frame = Time.frameCount,
                 Source = source,
                 Path = path ?? "",
-                Position = position
+                Position = position,
+                Volume = volume
             };
             if (owner)
             {
@@ -65,6 +78,12 @@ public static class BridgeSounds
             {
                 entry.Distance = Vector3.Distance(position.Value, Player.main.transform.position);
             }
+            (entry.Is3D, entry.MaxDistance) = Describe(entry.Path);
+            if (traceFilter != null && entry.Path.IndexOf(traceFilter, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                // Which game code started it: the callers above the recording hook
+                entry.Stack = new System.Diagnostics.StackTrace(1, false).ToString();
+            }
             lock (entriesLock)
             {
                 entries.Enqueue(entry);
@@ -82,7 +101,9 @@ public static class BridgeSounds
 
     /// <summary>
     ///     <c>sounds [seconds] [filter]</c>: the events started in the last <c>seconds</c> (default all kept), whose path,
-    ///     source, object or player contains <c>filter</c>. <c>sounds clear</c> empties the buffer.
+    ///     source, object or player contains <c>filter</c>. <c>sounds clear</c> empties the buffer. <c>sounds describe
+    ///     &lt;path&gt;</c>: whether that event is 3D and its maximum distance. <c>sounds trace &lt;filter|off&gt;</c>: entries whose
+    ///     path contains the filter get the stack trace of the code that started them.
     /// </summary>
     public static object Command(List<string> args)
     {
@@ -93,6 +114,16 @@ public static class BridgeSounds
                 entries.Clear();
             }
             return "cleared";
+        }
+        if (args.Count > 1 && args[0].Equals("trace", StringComparison.OrdinalIgnoreCase))
+        {
+            traceFilter = args[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? null : args[1];
+            return new Dictionary<string, object?> { ["trace"] = traceFilter };
+        }
+        if (args.Count > 1 && args[0].Equals("describe", StringComparison.OrdinalIgnoreCase))
+        {
+            (bool? is3D, float? maxDistance) = Describe(args[1]);
+            return new Dictionary<string, object?> { ["path"] = args[1], ["is3D"] = is3D, ["maxDistance"] = maxDistance };
         }
         float since = args.Count > 0 ? float.Parse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture) : float.MaxValue;
         string? filter = args.Count > 1 ? args[1] : null;
@@ -116,10 +147,24 @@ public static class BridgeSounds
                            ["ownerId"] = e.OwnerId,
                            ["ownerName"] = e.OwnerName,
                            ["remotePlayer"] = e.RemotePlayer,
-                           ["localPlayer"] = e.LocalPlayer
+                           ["localPlayer"] = e.LocalPlayer,
+                           ["is3D"] = e.Is3D,
+                           ["maxDistance"] = e.MaxDistance.HasValue ? Math.Round(e.MaxDistance.Value, 1) : null,
+                           ["volume"] = e.Volume.HasValue ? Math.Round(e.Volume.Value, 2) : null,
+                           // Whether the local player can hear it where it started: a 2D event anywhere, a 3D one within its maximum
+                           // distance (the event's own; FMODEmitterController's relayed copies use the whitelist radius instead),
+                           // unless its volume is known to be 0
+                           ["audible"] = e.Is3D.HasValue ? (!e.Is3D.Value || (e.Distance.HasValue && e.MaxDistance.HasValue && e.Distance.Value <= e.MaxDistance.Value)) && !(e.Volume <= 0f) : null,
+                           ["stack"] = e.Stack
                        })
                        .ToList();
     }
+
+    /// <summary>
+    ///     Whether the FMOD event is 3D and its maximum distance (a path, a <c>{guid}</c>, or either with a <c> [subtitles]</c>
+    ///     suffix as <c>SoundQueue.Play</c> records it). Unknown events give nulls.
+    /// </summary>
+    private static (bool? Is3D, float? MaxDistance) Describe(string path) => FMODEventDescriptions.Describe(path.Split(' ')[0]);
 
     private static bool Matches(Entry entry, string filter) =>
         Contains(entry.Path, filter) || Contains(entry.Source, filter) || Contains(entry.Object, filter) || Contains(entry.OwnerName, filter) ||
@@ -161,6 +206,10 @@ public static class BridgeSounds
         public string? OwnerName;
         public string? RemotePlayer;
         public bool LocalPlayer;
+        public bool? Is3D;
+        public float? MaxDistance;
+        public float? Volume;
+        public string? Stack;
     }
 }
 #endif
