@@ -121,6 +121,7 @@ Sources: [Inven: co-op in Subnautica 2](https://www.invenglobal.com/articles/221
 | Cyclops crew | Needs both of you in the Cyclops; the co-pilot does nothing else meanwhile | T4 |
 | Hitch a ride | The hitcher's air drains, no tools, creatures can still target them, they let go when downed | T5 |
 | Distress call | Only while downed; the position pulses every few seconds, it isn't a live track | D3 |
+| Cyclops alerts outside | Only the sub's crew (who last stood in it), only within about 500 m, only the critical warnings: creature attack, fire, hull low, hull critical, abandon ship | T6 |
 
 ## 3. The journey: key moments and what co-op does to them
 
@@ -183,6 +184,7 @@ Sorted by wave. "Needed by" is when the players first meet it in the story.
 | **R2c** | The partner's tool effects: scanner, builder and welder beams | M–L | 4 | Early | R2b |
 | **T5** | Seamoth hitch-a-ride | L | 4 | Early–mid | — |
 | **B6** | Cosmetic leftovers: cannon beams, picture frames | S | 4 | Mid | — |
+| **T6** | Cyclops alerts outside: the sub's critical warnings reach its crew outside, within 500 m | S–M | 5 | Mid (Cyclops) | — |
 
 **Execution order:**
 
@@ -197,6 +199,7 @@ Sorted by wave. "Needed by" is when the players first meet it in the story.
    story, so G0 has to be ready by then, and B4 before the players go into the Aurora. D2 matters from the first cave.
 3. **Wave 3:** T1 with D3, B3, B1 warpers and bleeders (before the Lost River), B5, P2, P1.
 4. **Wave 4, before late game:** G1, G2, G3, R1b, R2c, T5, B6.
+5. **Wave 5 (decided 2026-12-06):** T6.
 
 R1b and T5 are the riskiest. Do them when everything else is stable. A2 decided (2026-11-02): R2b is built before #2859,
 on its own (see R1b). Until T1 lands, the death penalty is plain vanilla, which fits principle 2.
@@ -265,6 +268,7 @@ metadata type needs a `SaveLoadRoundTrip` test.
 | `PartnerSignalInterference` | true | D2 |
 | `SignalInterferenceDepth` | 300 (m) | D2 |
 | `PartnerDiscoveriesSilent` | true | D5a |
+| `CyclopsAlertRange` | 500 (m, 0 = off) | T6 |
 
 Client settings: partner signal Off / Faint / Always (F1; "Always" also ignores D2), name tag range (F1).
 
@@ -1200,6 +1204,72 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
   partner's game holds a stale pilot state (above). Two hitchers (refused: one per Seamoth). The pilot going down while
   someone holds on (same `ToNormalMode` path as the pilot-out step, not run with T1). The hitcher dying while holding on
   (drowned: the game lets go on `!IsAlive` and leaves the motor to the respawn; not run).
+
+### T6: Cyclops alerts outside (decided 2026-12-06, branch `feat/cyclops-alerts-outside`)
+- **Decided by the players (2026-12-06):**
+  - **Who:** a player who last stood in this Cyclops and is now outside it (swimming, in a Seamoth or Prawn suit, in a
+    base), within about 500 m. Farther away you're on your own. Players aboard: vanilla, unchanged.
+  - **Which:** only the critical warnings: creature attack, fire, hull low, hull critical, abandon ship. Not engine
+    on/off, welcome, silent running, engine overheat, cavitation, decoy, speed, nor crush depth (another branch changes
+    who hears crush and vehicle sounds).
+  - **How:** the sub's own voice line plus a subtitle tagged with its name ("Cyclops 'Nemo': Warning: Fire
+    Detected!", en and de).
+- **The game plays them only aboard:** `VoiceNotificationManager.PlayVoiceNotification` returns unless
+  `Player.main.currentSub == subRoot` (game:VoiceNotificationManager.cs:22, `TryPlayNext` :52 clears the queue too).
+  The callers:
+  - creature attack and fire from the helm, game:CyclopsHelmHUDManager.cs:127-138, only while `LOD.IsFull()` (:90) and
+    the player is aboard (:125). The flags come from `OnTakeCreatureDamage` (:251, `SubFire.OnTakeDamage` sends it for
+    Normal or Electrical damage above 0, game:SubFire.cs:404-411) and `OnTakeFireDamage` (:244, sent by
+    `SubFire.FireSimulation` every 10 s while fires burn and the sub's LOD isn't Minimal, game:SubFire.cs:233-265);
+  - hull low, hull critical, abandon ship from game:SubRoot.cs:793-806 (`OnTakeDamage`, one else-if chain against
+    `oldHPPercent`, so one hit gives at most one of them);
+  - the hull damage line (`hullDamageNotification`) from the helm too (CyclopsHelmHUDManager.cs:143-145): a reminder
+    repeated while the hull is under 80 %, last in the helm's chain. **Left out:** it isn't one of the five, it's a
+    standing state rather than an event, and "hull low" covers the danger;
+  - overheat from game:SubFire.cs:172-190 (excluded).
+- **Where the conditions come true (code):**
+  - **Damage, and with it creature attack and the three hull lines, only in the game that holds the sub's lock.**
+    `LiveMixin_TakeDamage_Patch` lets only the lock holder change a Cyclops' health (`LiveMixinManager`
+    `ShouldApplyNextHealthUpdate`); a creature simulated elsewhere sends its bite there (`CreatureAttackedVehicle`, D4).
+    The other games get the health through `CyclopsMetadata` (`SyncRemoteHealth`: a `TakeDamage` with a negative amount,
+    which `SubFire.OnTakeDamage` ignores) and `SubRoot_OnTakeDamage_Patch` skips `OnTakeDamage` without a lock.
+    (`CyclopsMetadataProcessor.SetHealth` already plays hull low, critical and abandon ship for a player aboard in the
+    other games, through `PlayVoiceNotification`.)
+  - **Fires start only in the lock holder's game** (`SubFire_CreateFire_Patch`); the others get them as entities. Every
+    game with the sub's LOD above Minimal runs `FireSimulation`, so the fire flag is set in several games: no single
+    source.
+  - So creature attack only ever comes from one game, which can be the outside player's own (a lock holder outside the
+    sub) or the partner's. **The alert needs a packet.**
+- **Design:**
+  - **Detect in the lock holder's game, whatever its player does:** a Postfix on `SubRoot.OnTakeDamage` (the Prefix
+    keeps `oldHPPercent`) sends the hull line of the hit (`CyclopsAlertRules.HullAlert`, the game's chain) and, for
+    Normal or Electrical damage above 0, creature attack (`IsCreatureAttack`, as `SubFire.OnTakeDamage`).
+    `SubFire_CreateFire_Patch` sends fire when a fire breaks out. Packet `CyclopsAlert(cyclopsId, kind)`; `CyclopsAlerts`
+    checks `isCyclops` and the lock before sending. Not hooked: the helm (it needs the player aboard and LOD Full, so a
+    lock holder outside would never send) and `FireSimulation` (several games run it). Fire is told once per fire
+    that breaks out, not every 10 s while it burns (the players aboard keep the game's repeat).
+  - **Server** (`CyclopsAlertService`): the crew of a Cyclops is kept as `Player.LastCyclopsId`, set by `SubRootChanged`
+    when the player's sub becomes a Cyclops (or when it stops being one, for a player a save put aboard before T6). A
+    base, the water or a vehicle keep it; another Cyclops takes it over. **Saved** in `PlayerData.json` (additive
+    nullable field, no upgrade step), so it survives a rejoin and a restart. An alert is taken only from the sub's lock
+    holder (`SimulationOwnershipData`), at most once per sub and kind in 5 s (abandon ship always: a burst of bites
+    sends one packet per bite), and goes to every online player whose last Cyclops it is, whose sub isn't it, and who is
+    within `CyclopsAlertRange` (default 500 m, 0 = off) of the sub by the server's positions. The sender is included: a
+    lock holder outside gets its own alert back.
+  - **Game that receives it** (`CyclopsAlerts.Play`): nothing if the player is in that sub now (the game's own line plays
+    there) or the sub isn't loaded. Otherwise as `VoiceNotification.Play`: the line's own `minInterval` (shared with the
+    game's own plays of it), the subtitle `Nitrox_CyclopsAlertOutside` ("Cyclops '{0}': {1}", "Zyklop '{0}': {1}") with
+    the sub's name (`SubRoot.GetSubName`) and the line's text, and the voice event at the camera, not at the sub
+    (out of earshot from outside). Lines are queued `voSpacing` (5 s) apart as the game does; abandon ship clears the
+    queue and plays at once (game:SubRoot.cs:805-806). The AI voice events aren't on Nitrox's sound whitelist, so they
+    aren't relayed to anyone else.
+- **Tests:**
+  - L1 `CyclopsAlertRulesTest`: creature attack and the hull chain as the game decides them.
+  - L1 `PlayerDataSaveLoadTest`: `LastCyclopsId` saved and loaded; a save without it loads with null.
+  - L2 `CyclopsAlertsOutsideTest` (3 tests): reaches the crew outside at 100 m and the lock holder outside; not the
+    crew aboard, 600 m away, or a player never aboard; only from the lock holder; 5 s per kind, abandon ship always; the
+    option off; the crew after a restart; another Cyclops takes the crew over, a base doesn't.
+  - L3 windowless `tools/scenarios/T6-CyclopsAlertsOutside.ps1`.
 
 ---
 

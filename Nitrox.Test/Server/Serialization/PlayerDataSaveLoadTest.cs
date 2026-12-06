@@ -12,7 +12,8 @@ using Nitrox.Server.Subnautica.Models.Serialization.World;
 namespace Nitrox.Server.Subnautica.Models.Serialization;
 
 /// <summary>
-///     The co-op player fields (COOP_FEATURES_SPEC A1: T1's rescue state, D5b's heard goals) in <c>PlayerData.json</c>.
+///     The co-op player fields (COOP_FEATURES_SPEC A1: T1's rescue state, D5b's heard goals; T6's last Cyclops) in
+///     <c>PlayerData.json</c>.
 /// </summary>
 [TestClass]
 public class PlayerDataSaveLoadTest
@@ -27,6 +28,8 @@ public class PlayerDataSaveLoadTest
         alice.HeardGoals.Add("Goal_BiomeKelpForest");
         alice.HeardGoals.Add("Goal_LocationAuroraEntry");
         alice.Interfered = true;
+        NitroxId cyclopsId = new();
+        alice.LastCyclopsId = cyclopsId;
         Player bob = CreatePlayer("Bob");
 
         PersistedWorldData loaded = SaveLoadRoundTrip.SaveAndLoad(CreateWorld(PlayerData.From([alice, bob])));
@@ -38,6 +41,7 @@ public class PlayerDataSaveLoadTest
         loadedAlice.LastDownedAt.Should().Be(1174.25);
         loadedAlice.HeardGoals.Should().BeEquivalentTo("Goal_BiomeKelpForest", "Goal_LocationAuroraEntry");
         loadedAlice.Interfered.Should().BeFalse("the interference flag is kept in memory only");
+        loadedAlice.LastCyclopsId.Should().Be(cyclopsId);
         AssertNoCoopState(players.Single(player => player.Name == "Bob"));
     }
 
@@ -53,11 +57,12 @@ public class PlayerDataSaveLoadTest
         alice.DownsSinceRest = 2;
         alice.LastDownedAt = 1174.25;
         alice.HeardGoals.Add("Goal_BiomeKelpForest");
+        alice.LastCyclopsId = new NitroxId();
         using MemoryStream stream = new();
         serializer.Serialize(stream, PlayerData.From([alice]));
         JObject json = JObject.Parse(System.Text.Encoding.UTF8.GetString(stream.ToArray()));
         JObject savedPlayer = (JObject)json["Players"]![0]!;
-        foreach (string field in new[] { nameof(PersistedPlayerData.DownedUntil), nameof(PersistedPlayerData.DownsSinceRest), nameof(PersistedPlayerData.LastDownedAt), nameof(PersistedPlayerData.HeardGoals) })
+        foreach (string field in new[] { nameof(PersistedPlayerData.DownedUntil), nameof(PersistedPlayerData.DownsSinceRest), nameof(PersistedPlayerData.LastDownedAt), nameof(PersistedPlayerData.HeardGoals), nameof(PersistedPlayerData.LastCyclopsId) })
         {
             savedPlayer.Remove(field).Should().BeTrue($"{field} should be in the saved player");
         }
@@ -77,6 +82,7 @@ public class PlayerDataSaveLoadTest
         player.LastDownedAt.Should().BeNull();
         player.HeardGoals.Should().BeEmpty();
         player.Interfered.Should().BeFalse();
+        player.LastCyclopsId.Should().BeNull();
     }
 
     private static Player CreatePlayer(string name)

@@ -182,6 +182,7 @@ internal static partial class ServiceCollectionExtensions
                     .AddSingleton<EntityRegistry>()
                     .AddSingleton<SessionSettings>()
                     .AddSingleton<CraftingClaimArbiter>()
+                    .AddSingleton<CyclopsAlertService>()
                     .AddSingleton<SubnauticaUweWorldEntityFactory>()
                     .AddSingleton<IEntityBootstrapperManager, SubnauticaEntityBootstrapperManager>()
                     .AddSingleton<EntitySpawnPointFactory, SubnauticaEntitySpawnPointFactory>();

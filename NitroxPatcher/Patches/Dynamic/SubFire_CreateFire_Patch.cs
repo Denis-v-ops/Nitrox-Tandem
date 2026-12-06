@@ -39,6 +39,8 @@ public sealed partial class SubFire_CreateFire_Patch : NitroxPatch, IDynamicPatc
                     int nodeIndex = Array.IndexOf(__instance.roomFires[startInRoom.roomLinks.room].spawnNodes, transform);
                     Fire fire = transform.GetComponentInChildren<Fire>();
                     Resolve<Fires>().OnCreate(fire, startInRoom, nodeIndex);
+                    // COOP_FEATURES_SPEC T6: "fire detected" for the sub's crew outside it
+                    Resolve<CyclopsAlerts>().OnFireStarted(__instance.subRoot);
                     return;
                 }
             }

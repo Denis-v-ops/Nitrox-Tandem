@@ -54,6 +54,8 @@ stops playing for good, an admin can let a single beat through (`storygate relea
 - **Hand items over** straight from your inventory into theirs.
 - **Hitch a ride:** the Seamoth has one seat, so the second diver holds on to its hull. Your air keeps draining.
 - **Cyclops crew:** one steers, the other runs sonar, shield, silent running, decoys and cameras.
+- **Your Cyclops calls you back:** out of the sub within 500 m, you still hear its warnings of a creature attack, a
+  fire or a failing hull, with its name. Farther away you're on your own.
 - **Craft from your lockers:** base and Cyclops fabricators also use what's in their lockers.
 - **Sleeping together:** the night passes once everyone is in bed, and the game says who is still up.
 
