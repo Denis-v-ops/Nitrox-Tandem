@@ -153,7 +153,8 @@ tools\bridge.ps1 Bob animator <alicePlayerId>          # Animator parameters and
   `sounds clear` empties it. Each entry also has `is3D` and `maxDistance` (the event's description), `volume` where
   known (Nitrox scales some of a partner's vehicle sounds by distance that way) and `audible`: a 2D event anywhere, a 3D
   one within its maximum distance of the local player, unless its volume is 0 (relayed copies use the whitelist radius
-  as maximum distance instead, not reflected here). `sounds describe <path>` gives the first two for any event. Subtitle lines added by key
+  as maximum distance instead, not reflected here). `sounds describe <path>` gives the first two for any event;
+  `sounds trace <text|off>` adds a `stack` (the code that started it) to entries whose path contains the text. Subtitle lines added by key
   (`Subtitles.Add`, what voice notifications call) are recorded too, source `Subtitles.Add`, the key as path.
 - **`pdaqueue`**: `PDASounds.queue`: the voice line playing (`current`, position, length) and the waiting ones. Lines
   that already played: `sounds 600 SoundQueue`.

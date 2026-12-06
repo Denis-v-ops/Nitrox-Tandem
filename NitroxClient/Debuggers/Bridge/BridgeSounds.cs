@@ -3,8 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using FMOD.Studio;
-using FMODUnity;
+using NitroxClient.GameLogic.FMOD;
 using NitroxClient.GameLogic.PlayerLogic;
 using NitroxClient.MonoBehaviours;
 using UnityEngine;
@@ -24,7 +23,7 @@ public static class BridgeSounds
     private const int CAPACITY = 512;
     private static readonly Queue<Entry> entries = new();
     private static readonly object entriesLock = new();
-    private static readonly Dictionary<string, (bool?, float?)> descriptions = new();
+    private static string? traceFilter;
 
     public static void Record(string source, string? path, Component? emitter)
     {
@@ -80,6 +79,11 @@ public static class BridgeSounds
                 entry.Distance = Vector3.Distance(position.Value, Player.main.transform.position);
             }
             (entry.Is3D, entry.MaxDistance) = Describe(entry.Path);
+            if (traceFilter != null && entry.Path.IndexOf(traceFilter, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                // Which game code started it: the callers above the recording hook
+                entry.Stack = new System.Diagnostics.StackTrace(1, false).ToString();
+            }
             lock (entriesLock)
             {
                 entries.Enqueue(entry);
@@ -98,7 +102,8 @@ public static class BridgeSounds
     /// <summary>
     ///     <c>sounds [seconds] [filter]</c>: the events started in the last <c>seconds</c> (default all kept), whose path,
     ///     source, object or player contains <c>filter</c>. <c>sounds clear</c> empties the buffer. <c>sounds describe
-    ///     &lt;path&gt;</c>: whether that event is 3D and its maximum distance.
+    ///     &lt;path&gt;</c>: whether that event is 3D and its maximum distance. <c>sounds trace &lt;filter|off&gt;</c>: entries whose
+    ///     path contains the filter get the stack trace of the code that started them.
     /// </summary>
     public static object Command(List<string> args)
     {
@@ -109,6 +114,11 @@ public static class BridgeSounds
                 entries.Clear();
             }
             return "cleared";
+        }
+        if (args.Count > 1 && args[0].Equals("trace", StringComparison.OrdinalIgnoreCase))
+        {
+            traceFilter = args[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? null : args[1];
+            return new Dictionary<string, object?> { ["trace"] = traceFilter };
         }
         if (args.Count > 1 && args[0].Equals("describe", StringComparison.OrdinalIgnoreCase))
         {
@@ -144,44 +154,17 @@ public static class BridgeSounds
                            // Whether the local player can hear it where it started: a 2D event anywhere, a 3D one within its maximum
                            // distance (the event's own; FMODEmitterController's relayed copies use the whitelist radius instead),
                            // unless its volume is known to be 0
-                           ["audible"] = e.Is3D.HasValue ? (!e.Is3D.Value || (e.Distance.HasValue && e.MaxDistance.HasValue && e.Distance.Value <= e.MaxDistance.Value)) && !(e.Volume <= 0f) : null
+                           ["audible"] = e.Is3D.HasValue ? (!e.Is3D.Value || (e.Distance.HasValue && e.MaxDistance.HasValue && e.Distance.Value <= e.MaxDistance.Value)) && !(e.Volume <= 0f) : null,
+                           ["stack"] = e.Stack
                        })
                        .ToList();
     }
 
     /// <summary>
-    ///     Whether the FMOD event is 3D and its maximum distance (cached per path; a path, a <c>{guid}</c>, or either with a
-    ///     <c> [subtitles]</c> suffix as <c>SoundQueue.Play</c> records it). Unknown events give nulls.
+    ///     Whether the FMOD event is 3D and its maximum distance (a path, a <c>{guid}</c>, or either with a <c> [subtitles]</c>
+    ///     suffix as <c>SoundQueue.Play</c> records it). Unknown events give nulls.
     /// </summary>
-    private static (bool? Is3D, float? MaxDistance) Describe(string path)
-    {
-        string key = path.Split(' ')[0];
-        lock (descriptions)
-        {
-            if (descriptions.TryGetValue(key, out (bool?, float?) known))
-            {
-                return known;
-            }
-        }
-        (bool?, float?) result = (null, null);
-        try
-        {
-            EventDescription description = key.StartsWith("{") ? RuntimeManager.GetEventDescription(new Guid(key.Trim('{', '}'))) : RuntimeManager.GetEventDescription(key);
-            if (description.isValid() && description.is3D(out bool is3D) == FMOD.RESULT.OK && description.getMaximumDistance(out float maxDistance) == FMOD.RESULT.OK)
-            {
-                result = (is3D, maxDistance);
-            }
-        }
-        catch (Exception)
-        {
-            // Not an event path (a PDA sound id, an empty path): unknown
-        }
-        lock (descriptions)
-        {
-            descriptions[key] = result;
-        }
-        return result;
-    }
+    private static (bool? Is3D, float? MaxDistance) Describe(string path) => FMODEventDescriptions.Describe(path.Split(' ')[0]);
 
     private static bool Matches(Entry entry, string filter) =>
         Contains(entry.Path, filter) || Contains(entry.Source, filter) || Contains(entry.Object, filter) || Contains(entry.OwnerName, filter) ||
@@ -226,6 +209,7 @@ public static class BridgeSounds
         public bool? Is3D;
         public float? MaxDistance;
         public float? Volume;
+        public string? Stack;
     }
 }
 #endif
