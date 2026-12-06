@@ -12,7 +12,9 @@
       Seamoth: get in, sonar module, perimeter defense (charge and release), torpedo module select, dock in the Cyclops,
       undock, get out, power runs out. Prawn: get in, jump, dock in the Cyclops, undock, get out. Cyclops: board alone,
       take the helm, engine on, silent running, shield, sonar, decoy, engine off, leave. Moonpool: the Seamoth docks,
-      undocks.
+      undocks; the Prawn docks, undocks.
+    -BobNear: during the Cyclops group Bob floats 15 m beside the hull instead (3D sounds may reach him there; a 2D sound
+    or a subtitle may not).
     Then Bob boards the Cyclops and Alice docks again: Bob, aboard, hears the docking.
     -Assert checks every action: Bob's game, 550 m away, starts nothing he can hear (Alice's own game still plays the
     docking, Bob's does while he is aboard). Without it the run only reports.
@@ -31,7 +33,9 @@ param([switch]$NoLaunch, [switch]$Keep, [switch]$Assert,
     # Only these groups (Seamoth, Prawn, Cyclops, Moonpool); all when empty
     [string[]]$Only = @(),
     # Bridge 'sounds trace': the stack of the code that starts sounds whose path contains this, shown for what Bob hears
-    [string]$Trace)
+    [string]$Trace,
+    # Cyclops group: Bob floats 15 m beside the hull instead of far away (then only 2D sounds and subtitles count as wrong)
+    [switch]$BobNear)
 
 . (Join-Path $PSScriptRoot 'ScenarioHelpers.ps1')
 . (Join-Path $PSScriptRoot 'BaseEquipmentHelpers.ps1')
@@ -55,6 +59,7 @@ function Wait-NoCinematic {
 }
 
 $script:results = New-Object System.Collections.ArrayList
+$script:nearMode = $false
 $script:vehicleIds = @()
 
 <#
@@ -105,7 +110,15 @@ function Measure-Action {
             Assert-True (@($bob | Where-Object { $_.path -eq $BobHears }).Count -ge 1) "$Name : Bob's game, aboard, plays $BobHears"
         }
         elseif (-not $BobAboard) {
-            Assert-Equal '' $row.BobHeard "$Name : nothing audible in Bob's game, 550 m away"
+            if ($script:nearMode) {
+                # A 2D event Nitrox relays (FMODEmitterController) reaches only players within its whitelist radius, at a
+                # volume scaled by distance (FMODEventInstanceProcessor): positional by design, e.g. the hatch at 20 m
+                $wrong = ((@($heard | Where-Object { $_.source -eq 'Subtitles.Add' -or ($_.is3D -eq $false -and $_.source -notlike 'FMODEmitterController.*') }) | ForEach-Object { "$($_.path) [$($_.source)]" } | Sort-Object -Unique) -join ', ')
+                Assert-Equal '' $wrong "$Name : no 2D sound or subtitle in Bob's game, just outside"
+            }
+            else {
+                Assert-Equal '' $row.BobHeard "$Name : nothing audible in Bob's game, 550 m away"
+            }
         }
         if ($AliceHears) {
             Assert-True (@($alice | Where-Object { $_.path -eq $AliceHears }).Count -ge 1) "$Name : Alice's game plays $AliceHears"
@@ -312,6 +325,14 @@ try {
     } }
 
     if (-not $Only -or $Only -contains 'Cyclops') { Step 'Cyclops' {
+        if ($BobNear) {
+            $hatch = Get-HatchPosition $A 'EntranceHatch'
+            Invoke-Bridge $B ('teleport ' + (Format-Position @($hatch[0], ($hatch[1] + 4), ($hatch[2] + 15)))) | Out-Null
+            $script:nearMode = $true
+            Start-Sleep -Seconds 3
+            $d = (@(Invoke-BridgeJson $B 'find SubRoot') | Where-Object { $_.id -eq $cyclopsId }).distance
+            Write-Host "  Bob is $d m from the Cyclops' origin, outside (currentSub: $((Get-State $B).currentSub.id))"
+        }
         Measure-Action 'Cyclops: Alice boards alone' { Enter-Cyclops $A }
         Show-AnimationSounds $cyclopsId 'Cyclops'
         Install-Module $A 'cyclopsshieldmodule' 'find:UpgradeConsole' 'Module1'
@@ -326,6 +347,9 @@ try {
         Measure-Action 'Cyclops: silent running on' { Invoke-Bridge $A 'call find:CyclopsSilentRunningAbilityButton CyclopsSilentRunningAbilityButton.OnClick' | Out-Null }
         Measure-Action 'Cyclops: silent running off' { Invoke-Bridge $A 'call find:CyclopsSilentRunningAbilityButton CyclopsSilentRunningAbilityButton.OnClick' | Out-Null }
         Measure-Action 'Cyclops: shield on' { Invoke-Bridge $A 'call find:CyclopsShieldButton CyclopsShieldButton.OnClick' | Out-Null }
+        $shieldInBob = Get-Value $B "$cyclopsId CyclopsShieldButton.active"
+        Write-Host "  shield on in Bob's game: $shieldInBob"
+        if ($Assert) { Assert-Equal 'true' $shieldInBob "Bob's game turned the shield on too (the state reached it)" }
         Measure-Action 'Cyclops: shield off' { Invoke-Bridge $A 'call find:CyclopsShieldButton CyclopsShieldButton.OnClick' | Out-Null }
         Measure-Action 'Cyclops: sonar on' { Invoke-Bridge $A 'call find:CyclopsSonarButton CyclopsSonarButton.OnClick' | Out-Null }
         Measure-Action 'Cyclops: sonar off' { Invoke-Bridge $A 'call find:CyclopsSonarButton CyclopsSonarButton.OnClick' | Out-Null }
@@ -333,6 +357,8 @@ try {
         Measure-Action 'Cyclops: engine off' { Invoke-Bridge $A 'call find:CyclopsEngineChangeState CyclopsEngineChangeState.OnClick' | Out-Null } -Settle 8
         Measure-Action 'Cyclops: leave the helm' { Invoke-Bridge $A 'call player Player.TryEject' | Out-Null; Wait-NoCinematic $A | Out-Null }
         Measure-Action 'Cyclops: Alice leaves' { Exit-Cyclops $A }
+        $script:nearMode = $false
+        Invoke-Bridge $B "teleport $(Format-Position $Away)" | Out-Null
     } }
 
     if (-not $Only -or $Only -contains 'Moonpool') { Step 'Moonpool' {
@@ -357,6 +383,20 @@ try {
             Wait-NoCinematic $A | Out-Null
         } -Settle 8
         Measure-Action 'Moonpool: Seamoth undocks' { Invoke-Undock } -Settle 8
+        Exit-Vehicle $A
+        Invoke-Bridge $A ('teleport ' + (Format-Position @(($p[0] + 15), ($p[1] - 6), ($p[2] + 8)))) | Out-Null
+        Start-Sleep -Seconds 1
+        $script:moonPrawnId = New-Vehicle $A 'exosuit' 'Exosuit'
+        Start-Sleep -Seconds 2
+        Enter-Vehicle $A $moonPrawnId
+        Measure-Action 'Moonpool: Prawn docks' {
+            Invoke-Bridge $A ('set {0} Transform.position {1}' -f $moonPrawnId, (Format-Vector3Arg @($p[0], ($p[1] + 3), $p[2]))) | Out-Null
+            Start-Sleep -Seconds 1
+            Invoke-Bridge $A "call $moonpoolDockId VehicleDockingBay.OnTriggerEnter $moonPrawnId" | Out-Null
+            if (-not (Wait-Until { if ((Invoke-Bridge $A "get $moonPrawnId Vehicle.docked" -AllowError) -eq 'true') { 'yes' } } -TimeoutSeconds 20)) { throw "the Prawn didn't dock in the moonpool" }
+            Wait-NoCinematic $A | Out-Null
+        } -Settle 8
+        Measure-Action 'Moonpool: Prawn undocks' { Invoke-Undock } -Settle 8
     } }
 }
 catch {

@@ -1206,10 +1206,10 @@ events of the bay's dock and undock clips call `AnimationSound.OnAnimationSound(
 `AnimationSound.OnAnimationSound`). Not relayed by Nitrox (whitelist `false`): each game's own bay animation plays it.
 
 **Fix:** `AnimationSound_OnAnimationSound_Patch` (Prefix): a **2D** animation sound (`FMODEventDescriptions.Is3D`, the
-event's FMOD description, cached) of an object in a vehicle or sub plays only for a player aboard
+event's FMOD description, cached) of an object in a Seamoth, Prawn or Cyclops plays only for a player aboard
 (`VehicleAudience.IsLocalPlayerAboard`, which now also counts the pilot of a vehicle docked in that sub: undocking puts
-the pilot in the vehicle while it is still in the bay). 3D animation sounds (the Prawn claw's `claw_punch`, 3D 20 m) and
-the partner's body animations are untouched.
+the pilot in the vehicle while it is still in the bay). 3D animation sounds (the Prawn claw's `claw_punch`, 3D 20 m), the
+partner's body animations and bases (not measured: the moonpool listed no `AnimationSound`) are untouched.
 
 **Actions checked** (Bob 560 m away unless noted; verdict for Bob's game):
 
@@ -1226,16 +1226,18 @@ the partner's body animations are untouched.
 | Seamoth: power runs out | `seamoth_stop` 3D 20 m | ok |
 | Prawn: get in, jump, get out | nothing (welcome line Alice's only; `jump` relayed 3D 90 m) | ok |
 | Prawn: docks in / undocks from the Cyclops | 3D only; `dock_exo_cyclops` / `undock_exo_cyclops` (the cinematic's sound) Alice's only | ok |
-| Cyclops: Alice boards alone | `outer_hatch_open` 3D 50 m; welcome line Alice's only (`VoiceNotificationManager` checks `currentSub`) | ok |
-| Cyclops: helm, engine on/off, silent running, shield, sonar, decoy (button handlers) | nothing (voice lines through `VoiceNotificationManager`; `shield_on_loop`, `sonar`, `decoy_loop` Alice's only) | ok |
+| Cyclops: Alice boards alone | far: `outer_hatch_open` 3D 50 m, out of range. Bob 15 m beside the hull: `outer_hatch_open` (3D, in range) and `enter_hatch`, a 2D event that Nitrox relays only within its whitelist radius (20 m) at a volume scaled by distance (`FMODEventInstanceProcessor`); welcome line Alice's only (`VoiceNotificationManager` checks `currentSub`) | ok (positional) |
+| Cyclops: helm, engine on/off, silent running, shield, sonar, decoy (button handlers) | far: nothing audible. Bob 15 m beside the hull: the shield state reached his game (`CyclopsShieldButton.active` true) and started `shield_on_loop` (3D, 9 m: quiet at 14 m) and `decoy_loop` (3D 30 m, heard at 29 m); no 2D sound, no subtitle (voice lines through `VoiceNotificationManager`; `sonar` not started outside, `CyclopsSonarButton_SonarPing_Patch` checks `currentSub`) | ok (positional) |
 | Moonpool: Seamoth docks / undocks | 3D only (`impact_solid_soft`, `storage_open/close` 20 m); `base/seamoth_dock` Alice's only | ok |
+| Moonpool: Prawn docks / undocks | 3D only (`storage_open/close`, `impact_solid_soft` 20 m); `dock_exo_moonpool` / `undock_exo_moonpool` Alice's only | ok |
+| Vehicle hull damage / power voice lines | Seamoth and Prawn have none in code besides the welcome / no-power welcome (`Vehicle.EnterVehicle`, local player only, seen Alice's only) and the crush alarm (S18). The Cyclops' (`SubRoot.hullLowNotification` etc.) go through `VoiceNotificationManager`, left to the "Cyclops critical alerts" work | ok / out of scope |
 
 Seen but out of scope: building the moonpool showed its PDA line `Goal_Moonpool` in Bob's game (story progress,
 COOP_FEATURES_SPEC D5). Cyclops alerts to crew outside (creature attack, fire, hull) belong to the separate "Cyclops
 critical alerts" work and were left alone.
 
-**Not checked:** heard with sound; Prawn drill and grappling arm; torpedo firing; a bystander *near* a vehicle (3D sounds
-are meant to reach him); animation sounds that windowless games don't start (the bay's `seamoth/undock` never fired;
+**Not checked:** heard with sound; Prawn drill and grappling arm; torpedo firing; a bystander next to a Seamoth or Prawn
+(only next to the Cyclops); animation sounds that windowless games don't start (the bay's `seamoth/undock` never fired;
 other animators that cull may behave differently windowed).
 
 ---
@@ -1338,3 +1340,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-11-03 | S15d | With MULTINAUGHTICA_SPEC M5 merged: the latched player's hits are applied in the simulating game, whose `FleeOnDamage` (threshold 4; a punch does 3) makes the bleeder let go after two punches with 4 of 10 health, as in the game, where before M5 the copy took every hit and died. `S15d-BleederOnPartner.ps1` checks the knock-off and the same health in both games | L3 windowless PASS (53 checks) on `multinaughtica` @ `797dad49` |
 | 2026-12-06 | S18 (new) | Branch `fix/crush-alarm-occupant`. Playtest report: the crush-depth alarm played for both players. `VehicleAudience.IsLocalPlayerAboard` (pilot of that Seamoth/Prawn, aboard that Cyclops); `VoiceNotification_Play_CrushDepth_Patch` plays a `DepthAlarms.crushDepthNotification` only for a player aboard; `CrushDamage_CrushDamageUpdate_Patch` (transpiler) plays the crush creak only for a player aboard and no longer relays it. Damage unchanged. No double damage (measured, see S18) | L3 windowless `S18-CrushAlarmOccupant.ps1`: **PASS, 59 checks** (fresh world): the alarm sound and subtitle only in the pilot's game (Seamoth with the partner 1.4 km away and 5 m away, the partner as pilot, Prawn) or the crew's (Cyclops: one aboard, then both); none for an empty Seamoth; one creak per crush (3–4 in 10 s) for the pilot, none in the other game; 20 HP per 3 s (Prawn 10) in both games, also empty. **Negative control** on `coop` (`-NoLaunch` on a probe world): FAIL, 27 of 59 (the partner got the alarm and subtitle, every game two creaks per crush; hull single rate); its Cyclops sound counts were void (a second Cyclops spawned into the probe's and flooded the sound buffer with impacts), its subtitle checks failed as expected. `dotnet test`: 789 pass, 13 skipped. Not heard with sound |
 | 2026-12-06 | S19 (new) | Branch `fix/vehicle-sound-audience` (on `fix/crush-alarm-occupant`). Probe of vehicle and sub sounds reaching an uninvolved player: 30 actions, one offender (#2549: the Cyclops bay's 2D `seamoth/dock` animation sound). `AnimationSound_OnAnimationSound_Patch` plays a 2D vehicle/sub animation sound only for a player aboard; `VehicleAudience` also counts the pilot of a vehicle docked there. Bridge `sounds`: `is3D`, `maxDistance`, `volume`, `audible`, `sounds describe`, `sounds trace`, subtitles by key (`Subtitles.Add`) | L3 windowless `S19-VehicleSoundAudience.ps1 -Assert`: **PASS, 65 checks** (nothing audible for Bob 560 m away in any action; Alice still hears `seamoth/dock` when she docks, Bob hears it when aboard). **Negative control** (patch file moved out, `-Only Seamoth`): FAIL, 1 of 22 (`seamoth/dock` audible in Bob's game). `dotnet test`: 789 pass, 13 skipped. Not heard with sound; Prawn arms and torpedo firing not checked |
+| 2026-12-06 | S19 | Follow-up: the docking-sound gate narrowed to Seamoth, Prawn and Cyclops (bases keep the game's behaviour; none measured); S19 gained `-BobNear` (Bob 15 m beside the Cyclops hull: no 2D sound or subtitle may reach him, 3D and Nitrox's radius-limited relays may) and the Prawn's moonpool docking | L3 windowless: `-Assert -Only Seamoth,Cyclops,Moonpool` **PASS, 60 checks** (Prawn moonpool dock/undock: nothing audible 720 m away); `-Assert -BobNear -Only Cyclops` **PASS, 28 checks** (shield state reached Bob's game; he got only 3D `outer_hatch_open`, `decoy_loop`, `shield_on_loop` and the radius-limited relayed `enter_hatch`). `dotnet test`: 789 pass, 13 skipped |
