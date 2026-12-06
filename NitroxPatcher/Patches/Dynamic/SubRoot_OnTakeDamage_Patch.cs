@@ -13,8 +13,11 @@ internal sealed partial class SubRoot_OnTakeDamage_Patch : NitroxPatch, IDynamic
 {
     private static readonly MethodInfo TARGET_METHOD = Reflect.Method((SubRoot t) => t.OnTakeDamage(default));
 
-    public static bool Prefix(SubRoot __instance, DamageInfo damageInfo)
+    public static bool Prefix(SubRoot __instance, DamageInfo damageInfo, out float __state)
     {
+        // The hull fraction the game compares this hit with (COOP_FEATURES_SPEC T6)
+        __state = __instance.oldHPPercent;
+
         // This is a whitelisted type of damage from CyclopsDestroyedProcessor
         if (damageInfo.type == EntityDestroyedProcessor.DAMAGE_TYPE_RUN_ORIGINAL)
         {
@@ -28,5 +31,19 @@ internal sealed partial class SubRoot_OnTakeDamage_Patch : NitroxPatch, IDynamic
         }
 
         return Resolve<SimulationOwnership>().HasAnyLockType(id);
+    }
+
+    /// <summary>
+    /// COOP_FEATURES_SPEC T6: the hit's creature and hull warnings also go to the sub's crew outside it (only the lock
+    /// holder's game sends them, <see cref="CyclopsAlerts" /> checks the lock). Not for the replay of a destruction that
+    /// happened in another game (<see cref="EntityDestroyedProcessor" />, health already 0): its abandon ship went out when
+    /// the hull gave out there, and this game may hold the lock by now.
+    /// </summary>
+    public static void Postfix(SubRoot __instance, DamageInfo damageInfo, float __state, bool __runOriginal)
+    {
+        if (__runOriginal && damageInfo.type != EntityDestroyedProcessor.DAMAGE_TYPE_RUN_ORIGINAL)
+        {
+            Resolve<CyclopsAlerts>().OnSubDamaged(__instance, damageInfo, __state);
+        }
     }
 }

@@ -114,6 +114,7 @@ namespace NitroxClient
             containerBuilder.RegisterType<ExosuitModuleEvent>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<SeamothModulesEvent>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<Fires>().InstancePerLifetimeScope();
+            containerBuilder.RegisterType<CyclopsAlerts>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<FireExtinguishers>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<BaseFlooding>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<GameLogic.InitialSync.InitialSyncDeferral>().InstancePerLifetimeScope();

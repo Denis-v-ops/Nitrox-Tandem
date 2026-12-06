@@ -113,6 +113,10 @@ public sealed partial class SubnauticaServerOptions
     [PropertyDescription("If true, the fabricators and modification stations of a base or Cyclops also use the items in its lockers, after the player's inventory")]
     public bool CraftFromLockers { get; set; } = true;
 
+    [PropertyDescription("Meters within which a Cyclops' critical warnings (creature attack, fire, hull low or critical, abandon ship) reach its crew who are outside it. 0 disables it.")]
+    [Range(0, int.MaxValue)]
+    public int CyclopsAlertRange { get; set; } = 500;
+
     [OptionsValidator]
     public partial class Validator : IValidateOptions<SubnauticaServerOptions>;
 }

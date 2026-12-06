@@ -90,6 +90,12 @@ namespace Nitrox.Server.Subnautica.Models
         public ThreadSafeSet<string> HeardGoals { get; init; } = [];
 
         /// <summary>
+        ///     The Cyclops the player last stood in (COOP_FEATURES_SPEC T6): its critical warnings reach the player while
+        ///     they are outside it. Null until the player is in a Cyclops. Saved.
+        /// </summary>
+        public NitroxId? LastCyclopsId { get; set; }
+
+        /// <summary>
         ///     Whether the player's signal is cut off, from their latest <see cref="PlayerStats" /> (COOP_FEATURES_SPEC D2).
         ///     Not saved.
         /// </summary>

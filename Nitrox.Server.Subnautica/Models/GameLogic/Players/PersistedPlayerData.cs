@@ -59,6 +59,9 @@ internal sealed class PersistedPlayerData
     /// <inheritdoc cref="Player.HeardGoals" />
     public HashSet<string> HeardGoals { get; set; } = [];
 
+    /// <inheritdoc cref="Player.LastCyclopsId" />
+    public NitroxId? LastCyclopsId { get; set; }
+
     public Player ToPlayer()
     {
         return new Player(Id,
@@ -85,7 +88,8 @@ internal sealed class PersistedPlayerData
             DownedUntil = DownedUntil,
             DownsSinceRest = DownsSinceRest,
             LastDownedAt = LastDownedAt,
-            HeardGoals = new ThreadSafeSet<string>(HeardGoals ?? [])
+            HeardGoals = new ThreadSafeSet<string>(HeardGoals ?? []),
+            LastCyclopsId = LastCyclopsId
         };
     }
 
@@ -113,7 +117,8 @@ internal sealed class PersistedPlayerData
             DownedUntil = player.DownedUntil,
             DownsSinceRest = player.DownsSinceRest,
             LastDownedAt = player.LastDownedAt,
-            HeardGoals = [.. player.HeardGoals]
+            HeardGoals = [.. player.HeardGoals],
+            LastCyclopsId = player.LastCyclopsId
         };
     }
 }

@@ -65,7 +65,8 @@ internal sealed class DevBridgeService(CommandService commandService, IPacketSen
                     ["online"] = p.IsOnline,
                     ["id"] = p.GameObjectId.ToString(),
                     ["position"] = new[] { p.Position.X, p.Position.Y, p.Position.Z },
-                    ["subRootId"] = p.SubRootId.OrNull()?.ToString()
+                    ["subRootId"] = p.SubRootId.OrNull()?.ToString(),
+                    ["lastCyclopsId"] = p.LastCyclopsId?.ToString()
                 }).ToList());
             default:
                 return await RunCommandAsync(request);
