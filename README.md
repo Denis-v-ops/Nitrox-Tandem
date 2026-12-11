@@ -92,6 +92,7 @@ fork).
 - The Sea Emperor's babies visit their mother and drop cure balls in both games, and they don't come back after a
   restart.
 - Story goals that arrive while a game is still loading are no longer lost, and opened alien teleporters stay open.
+- The tablet terminals of an alien door that is already open no longer ask for a tablet again after you join.
 - A player who joins while the Aurora's leaks are only partly fixed gets the right radiation, and the "all leaks fixed"
   story step still comes.
 - Two players building one rocket at the same moment don't lose a stage.

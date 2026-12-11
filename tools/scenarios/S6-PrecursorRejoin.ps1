@@ -18,12 +18,20 @@
        the open water. Without the CyclopsTriggerFilter patches the docking bay flips Alice's precursorOutOfWater and
        gives her the moon pool's water plane (Bob's body doesn't: it resolves to its own entity root).
 
+    7. FIX_SPEC S24 (-Terminal, or -TerminalOnly alone): the Quarantine Enforcement Platform's beach entry door
+       (Precursor_Gun_BeachEntry_DoorTerminalsRoot, key PrecursorGunDoor; its purple tablet terminals are child entities
+       of the root) is opened by the story (StoryGoalManager.OnGoalComplete in Alice's game, synced as a story goal): both
+       games' terminals must be slotted. Then both rejoin (save, restart): both terminals must still be slotted. Without
+       PrecursorKeyTerminal_Start_Patch they offer an empty slot (seen in both games, 2026-12-11).
+
     Checked: precursorOutOfWater, IsUnderwater, motor mode (not Dive/Seaglide), server InPrecursor.
     Starts a fresh world (save s6-precursor) and two games (opens windows), unless -NoLaunch. Needs a Debug build.
 #>
 param([switch]$NoLaunch, [switch]$Keep, [string]$SaveName = 's6-precursor', [switch]$SkipCyclops,
     # Only the Cyclops part (steps 5-6).
-    [switch]$CyclopsOnly)
+    [switch]$CyclopsOnly,
+    # The tablet terminal part (step 7), after the others; -TerminalOnly runs only it
+    [switch]$Terminal, [switch]$TerminalOnly)
 
 . (Join-Path $PSScriptRoot 'ScenarioHelpers.ps1')
 $A = 'Alice'
@@ -35,6 +43,8 @@ $moonPoolAboveWater = '318.5 -1445 -443.9'
 $dryCorridor = '226,-1451.6,-280'
 $moonPoolTrigger = 'find:PrecursorMoonPoolTrigger'
 $walkDoorTrigger = 'find:PrecursorDoorMotorModeSetter#DoorSetMotorModeCollider_Walk'
+# On the beach in front of the Quarantine Enforcement Platform's entry door, between its two tablet terminals
+$gunBeachDoor = '388 5 1109'
 
 function Get-State {
     param([string]$Player)
@@ -81,8 +91,21 @@ function Wait-Loaded {
     Wait-Until { Invoke-Bridge $Player "get $Target GameObject.name" } -TimeoutSeconds 60
 }
 
+<#
+    Slotted state of the tablet terminal nearest to the position, read in the player's game after going there.
+#>
+function Get-TerminalSlotted {
+    param([string]$Player, [string]$Position)
+    Invoke-Bridge $Player "teleport $Position" | Out-Null
+    $loaded = Wait-Until { Invoke-Bridge $Player 'get find:PrecursorKeyTerminal PrecursorKeyTerminal.slotted' -AllowError | Where-Object { $_ -in 'true', 'false' } } -TimeoutSeconds 60
+    "$loaded"
+}
+
+if ($TerminalOnly) { $SkipCyclops = $true; $Terminal = $true }
+
 try {
     Start-ScenarioGames -Players $A, $B -SaveName $SaveName -NoLaunch:$NoLaunch
+    if (-not $TerminalOnly) {
 
     if (-not $CyclopsOnly) {
     Step 'Alice walks into the Primary Containment Facility' {
@@ -131,6 +154,8 @@ try {
             Assert-Walking $player '5 s after relogging'
         }
     }
+    }
+
     }
 
     if (-not $SkipCyclops) {
@@ -206,6 +231,41 @@ try {
             $swimming = Wait-Until { $s = Get-WaterState $A; if (-not $s.Cinematic -and $s.Underwater -and -not $s.OutOfWater) { $s } } -TimeoutSeconds 10
             $s = Get-WaterState $A
             Assert-True ([bool]$swimming) "$A swims in the open water (precursorOutOfWater $($s.OutOfWater), underwater $($s.Underwater), motor $($s.Motor))"
+        }
+    }
+
+    if ($Terminal) {
+        Step 'The gun''s beach door opens by the story: both terminals slotted' {
+            foreach ($player in $A, $B) { Invoke-Bridge $player "teleport $gunBeachDoor" | Out-Null }
+            $found = Wait-Until { @(Invoke-BridgeJson $A 'find PrecursorKeyTerminal 20') | Where-Object { $_.position[1] -gt 0 } | Select-Object -First 1 } -TimeoutSeconds 90
+            Assert-True ([bool]$found) 'a tablet terminal of the beach door is loaded'
+            $pos = [double[]]$found.position
+            $script:terminalSpot = '{0} {1} {2}' -f $pos[0].ToString('0.0', $inv), ($pos[1] + 1).ToString('0.0', $inv), $pos[2].ToString('0.0', $inv)
+            Invoke-Bridge $A "teleport $terminalSpot" | Out-Null
+            Start-Sleep -Seconds 2
+            $key = (Invoke-Bridge $A 'get find:PrecursorGlobalKeyActivator PrecursorGlobalKeyActivator.doorActivationKey').Trim('"')
+            $keyType = (Invoke-Bridge $A 'get find:PrecursorKeyTerminal PrecursorKeyTerminal.acceptKeyType').Trim('"')
+            Write-Host "  terminal $($found.name) at $terminalSpot accepts $keyType; door key $key"
+            foreach ($player in $A, $B) {
+                Assert-Equal 'false' (Get-TerminalSlotted $player $terminalSpot) "the terminal offers its slot in $player's game before the door opens"
+            }
+            Invoke-Bridge $A "call Story.StoryGoalManager.main.OnGoalComplete $key" | Out-Null
+            foreach ($player in $A, $B) {
+                $slotted = Wait-Until { (Get-TerminalSlotted $player $terminalSpot) -eq 'true' } -TimeoutSeconds 20
+                Assert-True ([bool]$slotted) "the story opened the door: the terminal is slotted in $player's game"
+            }
+        }
+
+        Step 'Both rejoin: is the terminal of the opened door still slotted?' {
+            Invoke-Bridge 'server' 'save' | Out-Null
+            Start-Sleep -Seconds 3
+            & (Join-Path $script:RepoRoot 'tools\dual-client.ps1') -Stop | Out-Null
+            Start-Sleep -Seconds 3
+            Start-ScenarioGames -Players $A, $B -SaveName $SaveName -KeepSave
+            foreach ($player in $A, $B) {
+                $slotted = Get-TerminalSlotted $player $terminalSpot
+                Assert-Equal 'true' $slotted "after the rejoin the terminal of the opened door is slotted in $player's game (no empty slot)"
+            }
         }
     }
 }
