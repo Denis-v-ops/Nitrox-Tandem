@@ -121,7 +121,8 @@ fork).
   used up once, not once per player ([#1811](https://github.com/SubnauticaNitrox/Nitrox/issues/1811)).
 - Repaired leaks stay repaired, and the flood water level survives restarts
   ([#2769](https://github.com/SubnauticaNitrox/Nitrox/issues/2769), [#2808](https://github.com/SubnauticaNitrox/Nitrox/issues/2808)).
-- Opening or closing a bulkhead door in a base no longer resets the base's flood water level after a restart.
+- Bulkhead doors in a base are shared: your partner sees each door you open or close, and every door keeps its
+  state after a restart. Using one no longer resets the base's flood water level.
 - Water filtration machines keep their progress after a restart or when you both rejoin, instead of starting over.
 - The scanner room is shared: same resource, same blips, upgrades and drones kept, no multiplying drones, and broken
   outcrops disappear for both players

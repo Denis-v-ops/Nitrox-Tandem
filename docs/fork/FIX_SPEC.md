@@ -1330,16 +1330,46 @@ cherry-picked: its commits are large squashes).
 - The server refuses `BulkheadDoorMetadata` sent to a `BuildEntity`, and drops one stored on a base by an older build
   when the world loads (`WorldService`, global roots). The client's processor ignores one on a `Base`. Such a base loads
   without flood data; its lock holder's game sends the levels again (`BaseFlooding`, `LastSent` starts empty).
-- **Cost:** until the proper fix, opening a base door no longer shows in the partner's game. It already only reached
+- **Cost (until the proper fix below):** opening a base door no longer showed in the partner's game. It already only reached
   the partner's first door before. A door's state is still in the base's faces, which the next build operation saves.
 - No save-format change.
 
-**Proper fix (to do):** give each base door its own entity, as Nitrox-AI does.
+**Proper fix (branch `fix/bulkhead-door-entities`), ported from Nitrox-AI:**
+- `BulkheadDoorEntity` (`Entities/Bases`, `GlobalRootEntity` tag 60; theirs is 61): a door's own entity under the base,
+  identified by its face relative to the base's anchor (as moonpools are), with the door's `BulkheadDoorMetadata`.
+- `BulkheadDoorManager` (on the base, like `MoonpoolManager`): the first toggle of a door without an id gives it one
+  and sends `BulkheadDoorRegistered`; later toggles are metadata updates on the door's id. It assigns the ids again
+  after every `Base.RebuildGeometry` (the doors are new objects; the game restored their state from the faces).
+- `BulkheadDoor_SetState_Patch`: a door in a base goes to the manager; a null `onStateChange` means the geometry is
+  building the door (`Base.SpawnPiece` sets the state before it subscribes), not a player. Item 1's skip is replaced.
+- Server `BulkheadDoorRegisteredProcessor`: the first registration of a face wins; a second one is answered with it.
+- Building hooks (Nitrox-AI `bdbf88c6`): `BuildUtils.GetChildEntities` adds the doors (with their state now) to a base's
+  entity; `BuildEntitySpawner` and `BuildingResyncProcessor` restore them; a deconstructed bulkhead's ghost takes the
+  door's id, so the server removes the door with it (`BaseDeconstructable_Deconstruct_Patch`, also when another
+  player's deconstruction is replayed).
+- `BulkheadDoorMetadataProcessor` applies a state under the `EntityMetadataUpdate` suppressor and still ignores one on
+  a `Base`; the server rule and the load cleanup from the stopgap stay.
+- Nitrox-AI's `ReplayedSoundScope`, `IsRemoteCinematicActive` and `BuildingScenarioFixture` aren't taken: coop has no
+  such scope, and the tests use coop's L2 harness.
+- **Cinematic lock (checked in L3):** a door with its own id is a lockable entity, so its cinematic now asks for an
+  exclusive lock (`CinematicLocks.UsesLock`). Bob closing door 1 and Alice opening it right after both went through the
+  cinematic; the lock was given back.
+- **Known gap:** a registration processed after the same bulkhead's deconstruction (two players at once) leaves a door
+  entity for a face with no bulkhead. It is harmless in game (no door on that face to assign it to) and not sent back
+  by `GetSavedDoors`, which keeps only faces that are bulkheads.
+- **Save format: one-way.** `BulkheadDoorEntity` is a new entity type; a build without it can't load a world with one.
 
-**Automated check:** L2 `BulkheadDoorOnBaseTest`: a door state sent to a base is neither stored nor relayed and the
-flood levels survive a restart and reach a late joiner; a wreck door keeps its state; a base saved with a door state
-loads with none. Negative control: without the server changes both tests fail. The client half (the patch no longer
-sending) is not checked in game.
+**Automated check:**
+- Stopgap: L2 `BulkheadDoorOnBaseTest`: a door state sent to a base is neither stored nor relayed and the flood levels
+  survive a restart and reach a late joiner; a wreck door keeps its state; a base saved with a door state loads with
+  none. Negative control: without the server changes both tests fail.
+- Proper fix: L1 `WorldServiceSaveLoadTest.BulkheadDoorsSurviveSaveAndLoad_NextToTheFloodLevels`. L2
+  `BulkheadDoorEntityTest`: two doors keep their states next to the flood levels through a restart and reach a late
+  joiner; a second registration of one door gets the first; a deconstructed bulkhead takes its door, and the bulkhead
+  built again gets a new one. Both fail when the server doesn't store the registration.
+- L3 `S20-BaseDoors.ps1`: four corridors, two bulkheads; each player opens a door (registration), Bob closes door 1 (lock
+  path), Alice opens it again and closes door 2; the base floods; after a restart both games have door 1 open and door
+  2 closed and the same water.
 
 
 ---
@@ -1577,3 +1607,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-12-11 | S23 (new), S15e | Branch `fix/creature-health-persists`, ported by hand from Nitrox-AI. The server stores the simulator's `CreatureHealthChanged` (now with `TempDamage`) as `CreatureHealthMetadata` (tag 99), which wraps the creature's other metadata so neither is dropped; the games unwrap it and apply the health on spawn only. M5's grace and Leviathan exception kept. Crabsnake grab (S15e) in the victim's game (`CreatureAttackedPlayerProcessor`). **One-way save change** (new metadata type). | `dotnet build`, `dotnet test` 833 pass. L1 `CreatureHealthMetadataTest`. L2 `CreatureHealthPersistsTest` (2 tests, both fail without the server storage). **L3 windowless: `M5-CreatureHealth.ps1` PASS, 57 checks** (sum, hand-over, predator, crash blast unchanged; `kept-AB`: 180 of 300 in both games after leaving and returning and after a restart). **`D4-ThreatParity.ps1 -Only crabsnake-AB,crabsnake-BA` PASS, 16 checks**: each victim grabbed in their own game, 35 damage (20 + 15); the row above measured 20 before. A first M5 launch hung: both games deleted the same temporary save folder at start (`UserStoragePC.DeleteContainerAsyncImpl`, Bob's game never loaded), a launch race; the relaunch passed. Not checked: the cinematic seen on screen (windowless), a water park creature or Sea Treader with stored health in game. |
 | 2026-12-11 | Upstream sync | Branch `sync/upstream-2026-12` (from `coop`): merged `upstream/master` @ `582afb54` (14 commits, 2026-11-14 to 2026-12-09). First merged #2881's final head `bf317290` (three review commits after our `ebf88434`; drops `InvokeHelper`), so the upstream merge only had to resolve what is ours. Kept ours: the #2881 files where upstream's squash equals that head (we hold it plus S1/M1/T6 follow-ups), #2921's gun patch (S3/M2 already covers it, as a Prefix, and closes an open terminal), #2933's `PlayerPingManager` (M9 `PingAim` already skips own body, vehicle and helm Cyclops; upstream's `RaycastHelper` change merged, no fork caller). `MainWindow.axaml`: TANDEM header with Avalonia 12's `Auto` row. **#2914 (C# 15, net11.0) reverted** on top: decided 2026-12-11 to stay on .NET 10 (needs SDK 11 here and the .NET 11 runtime on both players' PCs); to take it, revert `Revert "C# 15 (#2914)"` and update the `net10.0` paths in `tools/` and `docs/fork/`. #2919 removed LitJson: `SleepStatusUpdateProcessorTest` and `StoryGatesTest` read `en.json` with System.Text.Json. ProtoInclude ids unchanged (92-96), no duplicates. `NetSdkVersion` is upstream's 11.0.0 (#2908): NU1903 on System.Text.Json 11.0.0 (GHSA-jhxf-6qff-p2jg; 11.0.1 exists) | `dotnet build Nitrox.slnx` 0 errors (DIMA001 + NU1903 warnings only); `dotnet test` 804 pass, 13 skipped. Release `Nitrox.Launcher -c Release -r win-x64`: 0 errors. A copy of the real save `DenSoph1` (written 2026-12-06 by `coop`) loads on the merged server: 241,492 entities, 189 story goals, no warnings; its re-save only adds T6's `LastCyclopsId`. `PlayerHeldItemChangedProcessor` (merged without conflict) keeps #2881's coroutine retry and R2b's `SetArmState`. Windowless `run-suite`: M9 PingAim PASS (45), T6 PASS (40). S1, S3, S9, S18, G1, M1, D1, F2 **not run**: refused for RAM (about 6 GB free, WSL held 12 GB), then the rig was taken. Launcher UI (Avalonia 12) not looked at |
 | 2026-12-11 | Upstream sync, merged | `sync/upstream-2026-12` merged into `coop` (with S20 to S23 and T1/D3 since the branch was cut). Conflicts only with S21: upstream's final #2881 moved `Fires.cs` to a file-scoped namespace and `CyclopsDamagePointMetadata.Health` to the top; took that layout and re-applied S21 (`GetRemoteDouseRate`, `SetRemoteDouseRate`, `ForgetPlayer`, extinguish once, `IsProgress`). ProtoInclude ids: no duplicates (EntityMetadata 92-96, 98, 99). | `dotnet build Nitrox.slnx` 0 errors (DIMA001 + NU1903 only); `dotnet test` 845 pass, 13 skipped (includes `FiresTest`, `CyclopsBreachWeldTest`). Windowless S1 **not run**: refused for RAM (8.5 GB free, needs about 10). |
+| 2026-12-11 | S20 proper fix | Branch `fix/bulkhead-door-entities`, ported from Nitrox-AI: `BulkheadDoorEntity` (`GlobalRootEntity` tag 60) per base door, `BulkheadDoorRegistered` with server and client processors, `BulkheadDoorManager`, their `BulkheadDoorMetadataProcessor` and `SetState` patch (replaces the stopgap's skip; the server rule and load cleanup stay), building hooks from `bdbf88c6` (child entities, spawn, resync, deconstruction). **One-way save change** (new entity type). | `dotnet build`, `dotnet test` 836 pass (one run had `StoryProgressTest.GunDisabled_DropsTheSunbeamRadioMessage` fail under rig load; 3/3 alone and the next full run pass). L1 `BulkheadDoorsSurviveSaveAndLoad_NextToTheFloodLevels`. L2 `BulkheadDoorEntityTest` (2 tests, both fail without the server storing the registration). **L3 `S20-BaseDoors.ps1` windowless: PASS, 49 checks**: four corridors and two bulkheads built through the builder; each door registered on its first use from either game; Bob closed door 1 through its cinematic with the exclusive lock, Alice reopened it right after (lock given back); the base flooded with `BaseFloodMetadata` kept on the base; after a restart door 1 open and door 2 closed in both games and the same water (0.88 before, about 1.0 after, still leaking). No door needed the `SetState` fallback. Not checked: deconstructing a bulkhead in game, bases merging, a resync, the cinematic seen on screen. |

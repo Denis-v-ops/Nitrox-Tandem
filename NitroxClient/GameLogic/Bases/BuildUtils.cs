@@ -297,6 +297,11 @@ public static class BuildUtils
         {
             nitroxMoonpool.GetSavedMoonpools().ForEach(AddChild);
         }
+        // FIX_SPEC S20: the bulkhead doors that have an entity, with the state they have now
+        if (targetBase.TryGetComponent(out BulkheadDoorManager bulkheadDoorManager))
+        {
+            bulkheadDoorManager.GetSavedDoors().ForEach(AddChild);
+        }
 
         return childEntities;
     }

@@ -9,7 +9,8 @@ namespace NitroxPatcher.Patches.Dynamic;
 /// <summary>
 /// Synchronizes bulkhead door state changes across players.
 /// Patches SetState instead of OnHandClick to catch both immediate and cinematic door opening modes.
-/// The BulkheadDoor component is on a child object, so we look up the hierarchy for the NitroxEntity.
+/// Doors in wrecks carry their own NitroxEntity. A door built into a base has its own <c>BulkheadDoorEntity</c>, given and
+/// assigned by <see cref="BulkheadDoorManager"/> (FIX_SPEC S20); the Base's own metadata slot holds its flood levels.
 /// </summary>
 public sealed partial class BulkheadDoor_SetState_Patch : NitroxPatch, IDynamicPatch
 {
@@ -29,16 +30,21 @@ public sealed partial class BulkheadDoor_SetState_Patch : NitroxPatch, IDynamicP
             return;
         }
 
-        if (__instance.TryGetComponentInParent(out NitroxEntity entity, true))
+        if (__instance.TryGetComponentInParent(out Base @base, true))
         {
-            // A door built into a base has no entity of its own: the nearest one is the Base, whose single metadata slot holds
-            // its flood levels (BaseFloodMetadata). A door state sent there would replace them on the server. Base.cs also
-            // calls SetState on every geometry rebuild. The door state stays in the base's faces until doors get their own
-            // entities (FIX_SPEC S20).
-            if (entity.TryGetComponent(out Base _))
+            // Base.SpawnPiece (game 83031) sets a rebuilt door's state from the base's face before it subscribes to
+            // onStateChange, and BulkheadDoor.Awake sets its initial state: a null onStateChange means the base geometry is
+            // building the door, not that a player toggled it
+            if (__instance.onStateChange == null)
             {
                 return;
             }
+            @base.gameObject.EnsureComponent<BulkheadDoorManager>().OnDoorStateChanged(__instance, open);
+            return;
+        }
+
+        if (__instance.TryGetComponentInParent(out NitroxEntity entity, true))
+        {
             BulkheadDoorMetadata metadata = new(open);
             Resolve<Entities>().BroadcastMetadataUpdate(entity.Id, metadata);
         }
