@@ -31,6 +31,14 @@ public sealed partial class BulkheadDoor_SetState_Patch : NitroxPatch, IDynamicP
 
         if (__instance.TryGetComponentInParent(out NitroxEntity entity, true))
         {
+            // A door built into a base has no entity of its own: the nearest one is the Base, whose single metadata slot holds
+            // its flood levels (BaseFloodMetadata). A door state sent there would replace them on the server. Base.cs also
+            // calls SetState on every geometry rebuild. The door state stays in the base's faces until doors get their own
+            // entities (FIX_SPEC S20).
+            if (entity.TryGetComponent(out Base _))
+            {
+                return;
+            }
             BulkheadDoorMetadata metadata = new(open);
             Resolve<Entities>().BroadcastMetadataUpdate(entity.Id, metadata);
         }

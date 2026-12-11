@@ -8,6 +8,8 @@ using Nitrox.Model.Serialization;
 using Nitrox.Model.Server;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Bases;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Server.Subnautica.Models.GameLogic;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities.Spawning;
@@ -314,6 +316,13 @@ internal class WorldService : IHostedService
             foreach (GlobalRootEntity entity in globalRootData.Entities)
             {
                 EnsureChildrenTransformAreParented(entity);
+                // Builds before FIX_SPEC S20 stored the state of a door built into a base on the base itself, in place of its
+                // flood levels. It doesn't say which door: the base loads without flood data, and its lock holder sends them again.
+                if (entity is BuildEntity { Metadata: BulkheadDoorMetadata } baseEntity)
+                {
+                    logger.ZLogInformation($"Dropping a bulkhead door state stored on base {baseEntity.Id}");
+                    baseEntity.Metadata = null;
+                }
             }
 
             void EnsureChildrenTransformAreParented(WorldEntity entity)
