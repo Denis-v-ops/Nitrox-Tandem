@@ -4,9 +4,12 @@ using BinaryPack.Attributes;
 
 namespace Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 
-[Serializable] [DataContract]
+[Serializable, DataContract]
 public class CyclopsDamagePointMetadata : EntityMetadata
 {
+    [DataMember(Order = 1)]
+    public float Health { get; set; }
+
     [IgnoreConstructor]
     protected CyclopsDamagePointMetadata()
     {
@@ -18,11 +21,8 @@ public class CyclopsDamagePointMetadata : EntityMetadata
         Health = health;
     }
 
-    [DataMember(Order = 1)]
-    public float Health { get; set; }
-
     public override string ToString()
     {
-        return $"[CyclopsDamagePointMetadata Health: {Health}]";
+        return $"[{nameof(CyclopsDamagePointMetadata)} Health: {Health}]";
     }
 }
