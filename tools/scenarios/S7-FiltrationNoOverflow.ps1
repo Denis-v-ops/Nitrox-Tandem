@@ -14,6 +14,9 @@
       4. Restart (save, close, start from the save; quitting ends the game process, so this is also how the producer
          returns): still 2 + 2 everywhere.
     Without FiltrationMachine_Spawn_Patch both games produce and the machines end up above 2 + 2 (#2495).
+    FIX_SPEC S22: before the restart (only the new producer is in the game) a water is taken out of machine A at normal
+    speed, so its water timer runs; the producer's timer is set to 300 s (time passing, faster) and reaches the server.
+    After the restart both games go on from about 300 s, not from the 840 s a new timer starts at.
 #>
 param([switch]$NoLaunch, [switch]$Keep, [string]$SaveName = 's7-filtration')
 
@@ -46,6 +49,20 @@ function Watch-MaxCount {
         Start-Sleep -Seconds 2
     }
     $max
+}
+
+# Machine A's water timer in one game (FiltrationMachine.timeRemainingWater), $null while it isn't loaded
+function Get-Timer {
+    param([string]$Player)
+    $raw = Invoke-Bridge $Player "get $($S7.FiltrationA) FiltrationMachine.timeRemainingWater" -AllowError
+    if ($raw -and -not "$raw".StartsWith('ERR')) { [double]::Parse("$raw", [Globalization.CultureInfo]::InvariantCulture) }
+}
+
+# Machine A's water timer as the server stores it (FiltrationMachineMetadata, FIX_SPEC S22)
+function Get-ServerTimer {
+    if ((Invoke-Bridge 'server' "query $($S7.FiltrationA)") -match 'TimeRemainingWater: (-?[0-9]+(?:[.,][0-9]+)?)') {
+        [double]::Parse($Matches[1].Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture)
+    }
 }
 
 function Enable-FastFiltering {
@@ -107,9 +124,31 @@ try {
         Assert-MachinesFull "while only $other is in the game" -Where 'server', $other
     }
 
+    Step 'Machine A filters a water at normal speed: the producer''s timer reaches the server' {
+        # Only the producer is in the game now (the step before)
+        $script:producer = Get-S7Producer
+        foreach ($machine in $machines) { Invoke-Bridge $producer "set $machine FiltrationMachine.fastFiltering false" | Out-Null }
+        $water = (Get-BridgeEntities 'server').Entities.Values | Where-Object { $_.ParentId -eq $S7.FiltrationA -and $_.TechType -eq 'BigFilteredWater' } | Select-Object -First 1
+        Invoke-Bridge $producer "call Inventory.main.container.AddItem $($water.Id)" | Out-Null
+        $started = Wait-Until { (Get-Timer $producer) -gt 300 } -TimeoutSeconds 15
+        Assert-True ([bool]$started) "machine A's water timer runs in $producer's game ($(Get-Timer $producer))"
+        # 540 s of filtering at once: a timer still counting down, far from the 840 s a new one starts at
+        Invoke-Bridge $producer "set $($S7.FiltrationA) FiltrationMachine.timeRemainingWater 300" | Out-Null
+        $stored = Wait-Until { $t = Get-ServerTimer; $null -ne $t -and $t -le 300 -and $t -gt 0 } -TimeoutSeconds 15
+        Assert-True ([bool]$stored) "the server stores the producer's timer ($(Get-ServerTimer))"
+    }
+
     # Quitting to the main menu ends the game process, so the producer comes back through a restart of everything
     Step 'Restart, both players back: still 2 salt + 2 water everywhere' {
+        $beforeRestart = Get-ServerTimer
         Restart-S7World $SaveName $A, $B
+        foreach ($player in $A, $B) {
+            $loaded = Wait-Until { $null -ne (Get-Timer $player) } -TimeoutSeconds 30
+            $timer = Get-Timer $player
+            Write-Host "  $player`: machine A's water timer $timer (stored before the restart: $beforeRestart)"
+            Assert-True ($timer -gt 0 -and $timer -le $beforeRestart + 1) "$player's game goes on with machine A's water timer after the restart ($timer, not 840)"
+        }
+        Assert-True ([Math]::Abs((Get-Timer $A) - (Get-Timer $B)) -lt 10) 'both games have the same water timer'
         Enable-FastFiltering $A, $B
         $max = Watch-MaxCount 25
         Assert-True ($max -le 2) "no overflow after the restart (max $max)"

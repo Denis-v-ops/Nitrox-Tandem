@@ -76,6 +76,12 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
             case PowerSourceMetadata:
                 return IsPowerProducer(sendingPlayer, entity);
 
+            // A filtration machine's timers (FIX_SPEC S22) run in every game; the producer is the one holding the base's lock,
+            // as for its items (S7) and the base's power
+            case FiltrationMachineMetadata filtrationMachineMetadata:
+                stored = relayed = filtrationMachineMetadata.Capped();
+                return IsPowerProducer(sendingPlayer, entity);
+
             case ThermalPlantMetadata thermalPlantMetadata:
                 return ProcessThermalPlantMetadata(sendingPlayer, entity, thermalPlantMetadata, out stored, out relayed);
 
@@ -105,9 +111,10 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
     }
 
     /// <summary>
-    ///     Base power (COOP_FEATURES_SPEC B3) comes from the game holding the lock on the source's base, or on the source
-    ///     itself when it stands alone (client: <c>BasePowerSync.IsLocalProducer</c>). Every game simulates its own copy, so
-    ///     a value from another game would only be that game's guess.
+    ///     Base power (COOP_FEATURES_SPEC B3) and filtration timers (FIX_SPEC S22) come from the game holding the lock on the
+    ///     module's base, or on the module itself when it stands alone (client: <c>BasePowerSync.IsLocalProducer</c>,
+    ///     <c>BaseModuleSimulation</c>). Every game simulates its own copy, so a value from another game would only be that
+    ///     game's guess.
     /// </summary>
     private bool IsPowerProducer(Player sendingPlayer, Entity entity)
     {
@@ -115,7 +122,7 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
         {
             return true;
         }
-        logger.ZLogDebug($"Ignoring the power of {entity.Id} from {sendingPlayer.Name}, who doesn't hold the lock on {entity.ParentId ?? entity.Id}");
+        logger.ZLogDebug($"Ignoring the power or timers of {entity.Id} from {sendingPlayer.Name}, who doesn't hold the lock on {entity.ParentId ?? entity.Id}");
         return false;
     }
 

@@ -105,6 +105,7 @@ namespace NitroxClient
             containerBuilder.RegisterType<ItemContainers>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<BaseModuleSimulation>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<BasePowerSync>().InstancePerLifetimeScope();
+            containerBuilder.RegisterType<FiltrationTimerSync>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<Cyclops>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<Rockets>().InstancePerLifetimeScope();
             containerBuilder.RegisterType<MobileVehicleBay>().InstancePerLifetimeScope();
