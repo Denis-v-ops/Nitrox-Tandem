@@ -224,6 +224,8 @@ namespace NitroxClient.GameLogic
                 }
 
                 entityMetadataManager.ApplyMetadata(entityResult.Get().Value, entity.Metadata);
+                // From the spawn only: afterwards CreatureHealthChanged is newer than what the server stored (FIX_SPEC S23)
+                CreatureHealthManager.ApplyStoredHealth(entityResult.Get().Value, entity.Metadata);
                 simulationOwnership.ApplyNewerSimulation(entity.Id);
 
                 MarkAsSpawned(entity);

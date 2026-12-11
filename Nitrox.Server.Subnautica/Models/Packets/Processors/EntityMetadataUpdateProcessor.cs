@@ -28,12 +28,15 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
             return;
         }
 
+        EntityMetadata? previous = entity.Metadata;
         if (TryProcessMetadata(context.Sender, entity, packet.NewValue, out EntityMetadata stored, out EntityMetadata relayed))
         {
             // A rocket report is one player's whole view of the rocket: two players acting within one round trip each lack
             // the other's action, so it's merged into what the server has (MULTINAUGHTICA_SPEC M2). The games only ever add
             // stages and checks, so relaying the report as it is lets both converge.
             entity.Metadata = stored is RocketMetadata rocketMetadata ? RocketMetadata.Merge(entity.Metadata as RocketMetadata, rocketMetadata) : stored;
+            // A creature's stored health (FIX_SPEC S23) shares its one metadata slot with the update: both are kept
+            entity.Metadata = CreatureHealthMetadata.KeepHealth(previous, entity.Metadata);
             await SendUpdateToVisiblePlayersAsync(context, ReferenceEquals(relayed, packet.NewValue) ? packet : new EntityMetadataUpdate(packet.Id, relayed), entity);
         }
     }
@@ -102,6 +105,10 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
             // built into the base there, which wiped them; doors in wrecks carry their own entity and keep their state.
             case BulkheadDoorMetadata when entity is BuildEntity:
                 logger.ZLogDebug($"Ignoring a bulkhead door state from {sendingPlayer.Name} sent to base {entity.Id}");
+                return false;
+
+            // Only the server writes a creature's stored health, from its simulating player's reports (CreatureHealthChangedProcessor)
+            case CreatureHealthMetadata:
                 return false;
 
             // Allow metadata updates from any player by default

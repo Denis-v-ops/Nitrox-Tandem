@@ -63,6 +63,18 @@ public class CreatureHealthChangedProcessorTest
         CreatureHealthChangedProcessor.IsReportFromSimulatingPlayer(new CreatureHealthChanged(new NitroxId(), health), sender, sender).Should().BeFalse();
     }
 
+    [TestMethod]
+    [DataRow(-1f)]
+    [DataRow(float.NaN)]
+    [DataRow(float.PositiveInfinity)]
+    public void IsReportFromSimulatingPlayer_InvalidTempDamage_ReturnsFalse(float tempDamage)
+    {
+        // FIX_SPEC S23: the server keeps it for later spawns
+        Player sender = CreatePlayer(1, 1);
+
+        CreatureHealthChangedProcessor.IsReportFromSimulatingPlayer(new CreatureHealthChanged(new NitroxId(), 100f, tempDamage), sender, sender).Should().BeFalse();
+    }
+
     private static Player CreatePlayer(ushort peerId, ushort sessionId)
     {
         return new Player(peerId, sessionId, $"Player{sessionId}", false, null, NitroxVector3.Zero, NitroxQuaternion.Identity, new NitroxId(), Optional.Empty, Perms.PLAYER,

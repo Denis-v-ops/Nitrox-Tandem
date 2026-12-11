@@ -7,6 +7,7 @@ using Nitrox.Model.DataStructures.Unity;
 using Nitrox.Model.DevBridge;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Server.Subnautica.Models.Commands.Core;
 using Nitrox.Server.Subnautica.Models.GameLogic;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities;
@@ -111,7 +112,8 @@ internal sealed class DevBridgeService(CommandService commandService, IPacketSen
                 position = [world.X, world.Y, world.Z];
             }
             builder.AppendLine(BridgeText.EntityDumpLine(entity.Id.ToString(), entity.TechType?.Name ?? "None", entity.GetType().Name, entity.ParentId?.ToString(), entity.ParentId == null ? "-" : "parent", position,
-                                                         BridgeText.DescribeMetadata(entity.Metadata)));
+                                                         // As the games extract it: a creature's stored health is the server's own (FIX_SPEC S23)
+                                                         BridgeText.DescribeMetadata(CreatureHealthMetadata.Unwrap(entity.Metadata))));
         }
         return builder.ToString();
     }

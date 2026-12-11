@@ -54,6 +54,7 @@ namespace Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 [ProtoInclude(95, typeof(CuddlefishMetadata))]
 [ProtoInclude(96, typeof(PowerSourceMetadata))]
 [ProtoInclude(98, typeof(FiltrationMachineMetadata))]
+[ProtoInclude(99, typeof(CreatureHealthMetadata))]
 public abstract class EntityMetadata
 {
 

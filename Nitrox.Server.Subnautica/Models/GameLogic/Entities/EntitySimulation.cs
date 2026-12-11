@@ -84,7 +84,7 @@ internal sealed class EntitySimulation : ISessionCleaner
     /// </summary>
     private static bool FollowsItsHolder(WorldEntity entity)
     {
-        return TechType.Cutefish.ToDto().Equals(entity.TechType) && entity.Metadata is not CuddlefishMetadata { FollowingPlayer: false };
+        return TechType.Cutefish.ToDto().Equals(entity.TechType) && CreatureHealthMetadata.Unwrap(entity.Metadata) is not CuddlefishMetadata { FollowingPlayer: false };
     }
 
     private IEnumerable<WorldEntity> GetSimulatableChildren(WorldEntity entity)

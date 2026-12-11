@@ -191,7 +191,9 @@ function Test-AggroCase {
         # The victim keeps looking at the creature (Mesmer: hypnosis needs eye contact).
         [switch]$VictimAims,
         # The creature must NOT hurt the victim (born in a containment): the forced contact happens too, and any hit fails.
-        [switch]$ExpectNoDamage)
+        [switch]$ExpectNoDamage,
+        # Damage the attack adds to a bite in the victim's game (a Crabsnake's grab, FIX_SPEC S15e): one hit may be this much bigger.
+        [double]$ExtraDamage = 0)
     if ($Only -and $Only -notcontains $Name) { return }
     $other = if ($Victim -eq $A) { $B } else { $A }
     $angle = [math]::PI * 2 * $script:NextSpot / 10
@@ -386,7 +388,7 @@ function Test-AggroCase {
     Assert-True ($row.targeted -or $row.how -match 'natural') "$Name : the $TechType picks $who as its target (on the simulator's game)"
     Assert-True ($row.hits -ge 1) "$Name : $who takes damage from the $TechType ($($row.hits) hits ($($row.how)), $($row.damage) damage, $($row.types))"
     if (-not $Explosion -and -not $DamageType -and $row.biteDamage) {
-        Assert-True ($row.maxHit -le $row.biteDamage * 1.05 + 0.1) "$Name : no hit is bigger than one bite (biggest $($row.maxHit), biteDamage $($row.biteDamage))"
+        Assert-True ($row.maxHit -le ($row.biteDamage + $ExtraDamage) * 1.05 + 0.1) "$Name : no hit is bigger than one bite (biggest $($row.maxHit), biteDamage $($row.biteDamage), extra $ExtraDamage)"
         Assert-True (-not $row.note.Contains('two hits')) "$Name : no bite lands twice"
     }
     if ($VictimGameAggressive) {
