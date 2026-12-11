@@ -9,7 +9,9 @@
     fallback. A->B means Alice's game simulates the creature and Bob is the victim.
 
     Cases:
-      - crabsnake-AB/BA, river prowler (spineeel-AB), crabsquid-AB (bite), lavalizard-AB (bite): plain S14 bites.
+      - crabsnake-AB/BA: the bite, and the grab in the victim's own game (FIX_SPEC S15e): its cinematic and the extra
+        damage (cinematicAttackAdditionalDamage), logged by CreatureAttackedPlayerProcessor.
+      - river prowler (spineeel-AB), crabsquid-AB (bite), lavalizard-AB (bite): plain S14 bites.
       - ampeel-AB/BA: the shock (ShockerMeleeAttack.OnTouch, Electrical, no dealer) happens wherever the eel touches
         the local player; the bite (OnMouthTouch) goes the S14 way.
       - warper-AB: the warper bites only infected players (> 0.33), so Bob is infected first.
@@ -41,6 +43,28 @@ $script:VehicleMatrix = New-Object System.Collections.ArrayList
     pilot's game (which holds the Seamoth's lock and broadcasts its health). Natural first, then the forced contact in
     the simulating game: the creature next to the Seamoth and its MeleeAttack.OnTouch with the Seamoth's collider.
 #>
+<#
+    FIX_SPEC S15e: a Crabsnake the other game simulates bites the victim's body there; the victim's own game adds the
+    grab (CrabsnakeMeleeAttack.OnTouch's part for a Player): the cinematic and the extra damage. The extra damage is an
+    asset value, read from the creature (Show-Facts).
+#>
+function Test-CrabsnakeGrab {
+    param([string]$Name, [string]$Simulator, [string]$Victim)
+    if ($Only -and $Only -notcontains $Name) { return }
+    $marks = Get-LogMarks @($Victim) $SaveName
+    $extra = 15
+    if ($script:Facts.ContainsKey('crabsnake')) {
+        $fact = @($script:Facts['crabsnake'] | Where-Object { $_.PSObject.Properties['cinematicAttackAdditionalDamage'] }) | Select-Object -First 1
+        if ($fact) { $extra = [double]$fact.cinematicAttackAdditionalDamage }
+    }
+    Test-AggroCase $Name 'crabsnake' $Simulator $Victim -ExtraDamage $extra
+    $row = $script:Matrix[$script:Matrix.Count - 1]
+    $grabs = [regex]::Matches(((Get-LogTextSince $marks @($Victim) $SaveName).Values -join "`n"), 'A Crabsnake another player simulates grabbed the local player \((\w+) cinematic').Count
+    $row.extra = "grabs $grabs"
+    Assert-True ($grabs -ge 1) "$Name : $Victim's game grabs $Victim (the Crabsnake's cinematic) for the bite from $Simulator's game"
+    Assert-True ($row.maxHit -ge $row.biteDamage + 0.5 * $extra) "$Name : the bite hurts $Victim by the grab's extra damage too (biggest hit $($row.maxHit), bite $($row.biteDamage) + $extra)"
+}
+
 function Test-VehicleBiteCase {
     param([string]$Name, [string]$TechType, [string]$Simulator, [string]$Pilot, [string]$SeamothId, [int]$Window = $WindowSeconds, [switch]$ReportOnly)
     if ($Only -and $Only -notcontains $Name) { return }
@@ -177,11 +201,11 @@ try {
     $script:Center = if ($pod) { [double[]](Invoke-BridgeJson $A "entity $($pod.id)").position } else { [double[]](Invoke-BridgeJson $A 'state').position }
     Write-Host "  cases on a 70 m ring around $(Format-Vector $script:Center)"
 
-    Probe 'Crabsnake simulated by Alice attacks Bob' {
-        Test-AggroCase 'crabsnake-AB' 'crabsnake' $A $B
+    Probe 'Crabsnake simulated by Alice attacks Bob: Bob is grabbed' {
+        Test-CrabsnakeGrab 'crabsnake-AB' $A $B
     }
-    Probe 'Crabsnake simulated by Bob attacks Alice' {
-        Test-AggroCase 'crabsnake-BA' 'crabsnake' $B $A
+    Probe 'Crabsnake simulated by Bob attacks Alice: Alice is grabbed' {
+        Test-CrabsnakeGrab 'crabsnake-BA' $B $A
     }
     Probe 'Ampeel simulated by Alice attacks Bob' {
         # The shock passes no dealer (Electrical); the forced contact is the mouth's, which shocks and bites. Its scan for

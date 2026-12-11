@@ -145,6 +145,8 @@ Each creature is run by one player's game, and much went wrong for the other pla
   ([#2781](https://github.com/SubnauticaNitrox/Nitrox/issues/2781)).
 - Damage from both players adds up, and a creature killed by either of you dies for both
   ([#2510](https://github.com/SubnauticaNitrox/Nitrox/issues/2510)).
+- A wounded creature stays wounded when you come back to it, rejoin or restart, instead of healing to full.
+- A Crabsnake grabs you in your own game even when your partner's game runs it.
 - Leviathans are where your partner sees them, and a creature that swims over to the other player is handed to that
   player's game.
 - A Reaper grabbing a vehicle, a Crabsquid's EMP and a bleeder latching on happen in both games.

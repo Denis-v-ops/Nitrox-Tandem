@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Nitrox.Model.DataStructures;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Model.Subnautica.Packets;
 using NitroxClient.Communication.Abstract;
 using NitroxClient.GameLogic.FMOD;
@@ -142,7 +143,7 @@ public class CreatureHealthManager
         if (simulationOwnership.HasAnyLockType(creatureId))
         {
             localHealthChangeTimeById[creatureId] = Time.time;
-            throttledPacketSender.SendThrottled(new CreatureHealthChanged(creatureId, liveMixin.health), _ => dedupeKey, HEALTH_BROADCAST_INTERVAL);
+            throttledPacketSender.SendThrottled(new CreatureHealthChanged(creatureId, liveMixin.health, Mathf.Max(0f, liveMixin.tempDamage)), _ => dedupeKey, HEALTH_BROADCAST_INTERVAL);
         }
     }
 
@@ -174,6 +175,22 @@ public class CreatureHealthManager
         {
             liveMixin.tempDamage = 0f;
         }
+    }
+
+    /// <summary>
+    ///     A creature's health as the server stored it from its simulating player's last report (FIX_SPEC S23), applied when
+    ///     it spawns here: a rejoin or a restart, where it would otherwise be back at full health. Written directly like
+    ///     <see cref="ApplyRemoteHealth" />. Before <c>LiveMixin.Start</c>, a health above 0 also stops it from setting its own.
+    /// </summary>
+    public static void ApplyStoredHealth(GameObject gameObject, EntityMetadata metadata)
+    {
+        if (metadata is not CreatureHealthMetadata stored || !(stored.Health > 0f) || !gameObject.TryGetComponent(out LiveMixin liveMixin) ||
+            !gameObject.GetComponent<Creature>() || !liveMixin.IsAlive())
+        {
+            return;
+        }
+        liveMixin.health = Mathf.Min(stored.Health, liveMixin.maxHealth);
+        liveMixin.tempDamage = Mathf.Max(0f, stored.TempDamage);
     }
 
     private bool IsInHandOverGrace(NitroxId creatureId)

@@ -26,6 +26,10 @@
       - crash-blast: Alice's crash fish explodes 2 m from Bob's Stalker (Crash.Detonate in Alice's game, the only one
         where it explodes). The Stalker must lose health in Bob's game (falloff of 50 over 5 m), and Alice's game shows
         it. Without the fix: no damage.
+      - kept-AB (FIX_SPEC S23, last: it restarts everything): Bob hits Alice's Stalker for 40 %. Both players go 600 m
+        away until neither game has it loaded, then come back: both games must spawn it with the wounded health (the
+        server's CreatureHealthMetadata), before any new report. Then the server and both games restart from the save:
+        still wounded. Without the fix it comes back at full health.
     A matrix of the cases is printed at the end.
 
     Starts a fresh world (save m5-health) and two games, unless -NoLaunch. Needs a Debug build. Run windowless
@@ -37,6 +41,7 @@ param([switch]$NoLaunch, [switch]$Keep, [string]$SaveName = 'm5-health',
 
 . (Join-Path $PSScriptRoot 'ScenarioHelpers.ps1')
 . (Join-Path $PSScriptRoot 'CreatureAggroHelpers.ps1')
+. (Join-Path $PSScriptRoot 'BaseHelpers.ps1')
 $script:Rows = New-Object System.Collections.ArrayList
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -310,6 +315,76 @@ function Test-CrashBlast {
     }
 }
 
+<#
+    FIX_SPEC S23: a wounded creature is still wounded when the games spawn it again (both players left and came back,
+    then a restart of everything). Runs last: it restarts the server and both games.
+#>
+function Test-HealthKept {
+    param([string]$Case = 'kept-AB')
+    if ($Only -and $Only -notcontains $Case) { return }
+    $row = [ordered]@{ case = $Case; simulator = $A; max = $null; afterFirst = $null; hitterSees = $false; effect = ''; dead = $false; note = '' }
+    $spot = Move-PlayersToNextSpot
+    $id = New-Creature $A 'stalker'
+    Start-Sleep -Seconds 2
+    Assert-Equal $A (Get-LockOwner $id) "$Case : $A simulates the Stalker"
+    $max = Get-Number $A "$id LiveMixin.maxHealth"
+    $row.max = $max
+    try {
+        Set-DamageOn $true
+        Invoke-PlayerHit $B $id ([math]::Round($max * 0.4, 1))
+        $wounded = Wait-HealthBelow $A $id $max
+        $row.afterFirst = $wounded
+        Assert-True ($wounded -ne $null) "$Case : $B's hit reaches the Stalker in $A's game ($wounded of $max)"
+        Set-DamageOn $false
+        Assert-True (Wait-HealthNear $B $id $wounded) "$Case : $B's game shows it ($wounded)"
+        # The stored health is what the server sends when a game spawns it again
+        $stored = Wait-Until { (Get-ServerQuery $id) -match 'CreatureHealthMetadata Health: ([0-9.,]+)' } -TimeoutSeconds 10
+        Assert-True ([bool]$stored) "$Case : the server stores the Stalker's health ($(Get-ServerQuery $id))"
+
+        # Both leave: no game has it loaded, nobody simulates it
+        $far = @(($spot[0] + 600), $spot[1], ($spot[2] + 600))
+        Invoke-Bridge $A "teleport $(Format-Point $far)" | Out-Null
+        Invoke-Bridge $B "teleport $(Format-Point @(($far[0] + 6), $far[1], $far[2]))" | Out-Null
+        $unloaded = Wait-Until { -not (Test-Loaded $A $id) -and -not (Test-Loaded $B $id) } -TimeoutSeconds 90 -IntervalSeconds 2
+        Assert-True ([bool]$unloaded) "$Case : neither game has the Stalker loaded once both are 600 m away"
+        $position = Get-ServerPosition $id
+        Invoke-Bridge $A "teleport $(Format-Point @(($position[0] + 4), $position[1], $position[2]))" | Out-Null
+        Invoke-Bridge $B "teleport $(Format-Point @(($position[0] + 8), $position[1], $position[2]))" | Out-Null
+        foreach ($player in $A, $B) {
+            $loaded = Wait-Until { Test-Loaded $player $id } -TimeoutSeconds 60 -IntervalSeconds 1
+            Assert-True ([bool]$loaded) "$Case : $player's game spawns the Stalker again"
+            $health = Get-CreatureHealth $player $id
+            Assert-True ($health -ne $null -and [math]::Abs($health - $wounded) -le 1) "$Case : $player's game spawns it wounded ($health, was $wounded, full $max)"
+        }
+
+        Restart-ScenarioWorld -SaveName $SaveName -Players $A, $B
+        foreach ($player in $A, $B) {
+            Invoke-Bridge $player 'call GameModeUtils.ActivateCheat NoAggression' | Out-Null
+            Invoke-Bridge $player "teleport $(Format-Point @(($position[0] + 4), $position[1], $position[2]))" | Out-Null
+        }
+        foreach ($player in $A, $B) {
+            $loaded = Wait-Until { Test-Loaded $player $id } -TimeoutSeconds 60 -IntervalSeconds 1
+            Assert-True ([bool]$loaded) "$Case : after the restart $player's game has the Stalker"
+            $health = Get-CreatureHealth $player $id
+            Assert-True ($health -ne $null -and [math]::Abs($health - $wounded) -le 1) "$Case : after the restart it is still wounded in $player's game ($health, was $wounded, full $max)"
+        }
+        $row.hitterSees = $true
+    }
+    finally {
+        Set-DamageOn $false
+        Add-Row $row
+    }
+}
+
+<#
+    The creature's position as the server has it (x, y, z).
+#>
+function Get-ServerPosition {
+    param([string]$Id)
+    $entity = (Get-BridgeEntities 'server').Entities[$Id]
+    [double[]]$entity.Position
+}
+
 try {
     Start-ScenarioGames -Players $A, $B -SaveName $SaveName -NoLaunch:$NoLaunch
     foreach ($player in $A, $B) {
@@ -325,6 +400,7 @@ try {
     Probe 'Both hit, Alice leaves: Bob continues from the summed health' { Test-HandOver }
     Probe 'Alice''s Stalker bites Bob''s Peeper' { Test-PredatorPrey }
     Probe 'Alice''s crash fish explodes next to Bob''s Stalker' { Test-CrashBlast }
+    Probe 'Bob wounds Alice''s Stalker; both leave and return, then a restart: still wounded' { Test-HealthKept }
 }
 catch {
     if ($script:ScenarioFailures.Count -eq 0) { Add-Failure $_.Exception.Message }

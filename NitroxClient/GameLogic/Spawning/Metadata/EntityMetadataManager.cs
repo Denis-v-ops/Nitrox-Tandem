@@ -79,6 +79,9 @@ public class EntityMetadataManager
             metadata = newMetadata;
             newerMetadataById.Remove(objectId);
         }
+        // A creature's stored health is applied on spawn only (Entities, CreatureHealthManager.ApplyStoredHealth); its other
+        // metadata goes to its processor as before (FIX_SPEC S23)
+        metadata = CreatureHealthMetadata.Unwrap(metadata);
         Optional<IEntityMetadataProcessor> metadataProcessor = FromMetaData(metadata);
 
         if (metadataProcessor.HasValue)
