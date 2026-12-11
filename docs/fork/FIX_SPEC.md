@@ -1341,6 +1341,55 @@ flood levels survive a restart and reach a late joiner; a wreck door keeps its s
 loads with none. Negative control: without the server changes both tests fail. The client half (the patch no longer
 sending) is not checked in game.
 
+
+---
+
+## S21: Cyclops fires and breaches, small fixes (from Nitrox-AI)
+
+Follow-ups to S1, ported by hand from Nitrox-AI (`Fires.cs`, `CyclopsFireEntitySpawner.cs`,
+`CyclopsExternalDamageManager_CreatePoint_Patch.cs`); [MULTINAUGHTICA_SPEC.md](MULTINAUGHTICA_SPEC.md) listed most of
+them as "S1 small deltas". Branch `fix/cyclops-fire-small-fixes`. Coop still has #2881 at `ebf88434`, not the final
+`b5a2e19f` (decided 2026-12-11: no upstream sync first). The next sync conflicts in `Fires.cs`, which upstream
+reformatted to a file-scoped namespace; the `UpdateOvershield` change below is the same as upstream's final.
+
+- **a. A fire goes missing in one game** (confirmed, decompiled 83031). `Fire.Extinguished` destroys the fire's object
+  4 s late, and `SubFire.CreateFire` only picks nodes with no child. When the lock holder's game already dropped a put-out
+  fire and makes a new one at that node, the partner's spawner found the dying fire there and gave it the new id, so the
+  new fire vanished 4 s later. Now the spawner destroys a put-out fire first and spawns the new one
+  (`PrefabSpawnBase.SpawnManual` only spawns while `spawnedObj` is null).
+- **b. A fire put out twice.** `Fires.Douse` called `Fire.Extinguished` for every health-0 `FireDoused`, also for a fire
+  this game had already put out. `Extinguished` has no guard; for the escape pod's intro fire it runs
+  `IntroLifepodDirector.ConcludeIntroSequence` (opens the PDA) again. Now only once.
+- **c. A leaver's spray.** Other players' douse rates are kept per player and only cleared by their "stopped" packet.
+  `DisconnectProcessor` now calls `Fires.ForgetPlayer`.
+- **d. Extra breaches while a Cyclops loads** (hypothesis from Nitrox-AI). The lock holder's game could place a damage
+  point (`CyclopsExternalDamageManager.Start`, or the `UpdateOvershield` patch) before the stored ones spawned, one too
+  many. `CreatePoint` now waits while `Entities.SpawningEntities`. **Decision (with MULTINAUGHTICA_SPEC's parked item):
+  `UpdateOvershield` keeps calling `CreatePoint`.** The game places points only in `OnTakeDamage` and `Start`, so
+  the patch is the lock holder's catch-up for health that changed without `OnTakeDamage` in its game (synced from
+  another game) and for points held back while spawning. Its order is now the game's own (`OnTakeDamage`: place a point,
+  then set the leaks), as in upstream's final #2881. Cost: real damage while entities stream in opens its point up to
+  1 s after spawning ends.
+- **e. Two welders push a breach backwards.** `CyclopsDamagePointMetadata` fell through to the server's
+  `default: return true`. Welding only raises a breach's health, so the server now keeps and relays it only when it rose
+  (`CyclopsDamagePointMetadata.IsProgress`, as `RadiationMetadata.IsProgress`), and the client's processor ignores a
+  lower one too, as the radiation one does. A breach that opens again after a repair is a new entity
+  (`Cyclops.OnCreateDamagePoint` gives it a new id), so it starts over. Not taken: Nitrox-AI's `CyclopsDamagePointRepair`
+  packet (adds up welds on the server).
+- Not taken: `FireMetadata`/fire regrowth, extinguisher fuel, `CyclopsDamaged` hit replay, `CyclopsMetadataAuthority`,
+  `FireExtinguisherHolders`, the `FireExSpray` patch.
+- No save-format change.
+
+**Automated check:**
+- L1 `FiresTest` (rates add up per fire, `ForgetPlayer`), `CyclopsDamagePointMetadataTest` (the rule).
+- L2 `CyclopsBreachWeldTest`: a stale weld is neither stored nor relayed, also after a restart; a breach repaired and
+  opened again is a new entity whose welds are accepted; a Cyclops fire put out is gone from the Cyclops' children, also
+  after a restart.
+- L3 `S1-CyclopsDamagePersists.ps1`, extended: Bob douses a fire partly and Alice's shrinks too, he puts another out and
+  it goes out for Alice and the server and stays out after the restart; after the restart the damage point count is
+  unchanged. **The count check doesn't show (d):** the same run without the guard passed too (the race didn't happen).
+  (a), (b), (c) and the per-frame douse rate path were not run in game; only the one-shot douse was.
+
 ---
 
 ## After the top 10 (Tier 1, in rough order)
@@ -1445,3 +1494,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-12-06 | S19 | Follow-up: the docking-sound gate narrowed to Seamoth, Prawn and Cyclops (bases keep the game's behaviour; none measured); S19 gained `-BobNear` (Bob 15 m beside the Cyclops hull: no 2D sound or subtitle may reach him, 3D and Nitrox's radius-limited relays may) and the Prawn's moonpool docking | L3 windowless: `-Assert -Only Seamoth,Cyclops,Moonpool` **PASS, 60 checks** (Prawn moonpool dock/undock: nothing audible 720 m away); `-Assert -BobNear -Only Cyclops` **PASS, 28 checks** (shield state reached Bob's game; he got only 3D `outer_hatch_open`, `decoy_loop`, `shield_on_loop` and the radius-limited relayed `enter_hatch`). `dotnet test`: 789 pass, 13 skipped |
 | 2026-12-06 | Merge check | `coop` with S13b, S18, S19, COOP_FEATURES_SPEC T3 worn gear and T6 merged: `dotnet test` 797 pass, 13 skipped. Windowless `run-suite`: S6 PASS (14), S13 PASS (63, rejoin included), S18 PASS (59), S19 PASS (70), T3 GiveToGearedPartner PASS (71), T4 PASS (56), T6 PASS (40), T3 HandItemsOver 36 of 37 (the given flashlight's battery reads 99.1 % in both games vs 100 % on the server after the restart; fails the same on `coop` before these merges). Windowed S13b PASS (23). | Not run: the rest of the suite |
 | 2026-12-11 | S20 (new) | Branch `fix/bulkhead-door-base-stopgap`. Stopgap: `BulkheadDoor_SetState_Patch` skips doors whose entity is a `Base`; the server refuses `BulkheadDoorMetadata` on a `BuildEntity` and drops one stored on a base at load; the client ignores one on a `Base`. Base doors no longer sync to the partner until the proper fix. No save-format change. | `dotnet build`, `dotnet test`. L2 `BulkheadDoorOnBaseTest` (2 tests) pass; both fail with the server changes reverted. Not checked in game: the patch no longer sending (client side). |
+| 2026-12-11 | S21 (new) | Branch `fix/cyclops-fire-small-fixes`, ported by hand from Nitrox-AI. a: the fire spawner destroys a put-out fire still lingering at the node instead of taking it over. b: `Fires.Douse` puts a fire out only once. c: `Fires.ForgetPlayer` on disconnect. d: `CreatePoint` waits while entities spawn; `UpdateOvershield` keeps calling it (MULTINAUGHTICA_SPEC's parked item decided: kept), now in the game's order (upstream's final #2881). e: the server keeps and relays a breach's health only when it rose, and the client ignores a lower one. No save-format change. | `dotnet build`, `dotnet test`. L1 `FiresTest`, `CyclopsDamagePointMetadataTest`. L2 `CyclopsBreachWeldTest` (stale weld, re-opened breach, doused fire): the weld test fails with the server rule reverted; the doused-fire test passes on coop too (no bug there). **L3 `S1-CyclopsDamagePersists.ps1` windowless: PASS, 89 checks** (2 fires, 4 points; partial douse reached Alice, a fire put out stayed out after the restart, point count 3 → 3). Negative control for d (guard removed): also PASS (80 checks, 2 → 2), so d is unproven in game. Not run in game: a, b, c, the per-frame douse rate. |

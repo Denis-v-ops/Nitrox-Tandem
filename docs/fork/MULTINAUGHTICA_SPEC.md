@@ -817,8 +817,10 @@ decides whether it bites; check before building, and age the server clock in the
   crash fish blasts.
 - **Vehicle extrapolation** contradicts S13's measured delayed playback. Their remote-player replicator is an idea for
   COOP R2 (needs a windowed check).
-- **Parked:** dropping `CreatePoint` from `UpdateOvershield` (changes how many leaks appear; #2881's author added it in
-  `827a8c99` for an unknown reason); handing a creature's lock to the closest player (no tests, aggression resets, can
+- **Kept (decided 2026-12-11, FIX_SPEC S21d):** `CreatePoint` in `UpdateOvershield`. It is the lock holder's catch-up
+  for damage points: the game places them only in `OnTakeDamage` and `Start`, so health synced from another game and
+  points held back while the Cyclops' stored ones spawn would otherwise never get theirs.
+- **Parked:** handing a creature's lock to the closest player (no tests, aggression resets, can
   bounce); their spawner-creature rework (K15); their `TimeManager` frame-delta claim (measure with the bridge first);
   base flood and scanner-room changes (we have S5b and S10); vehicle modules, extra slots, crew stations (vanilla
   numbers, COOP §2 principle 6); their `CoopProtocol` connection key.
@@ -831,7 +833,8 @@ Take verdicts from the reviews that weren't in the groups chosen above. Each nee
 - S2/S10 gap, verify first: docked scanner-room drones may have no battery in survival (our blanked
   `EnergyMixin.SpawnDefaultAsync`), so they couldn't be piloted.
 - S1 small deltas: spawns of a destroyed sub, fading fires, dousing while a fire spawns, a leaving player's douse rate,
-  a per-frame warning.
+  a per-frame warning. **Partly done (FIX_SPEC S21):** a fire spawned where the last one was put out, a fire put out twice,
+  a leaving player's douse rate, no breaches placed while the stored ones load, the server's breach weld rule.
 - Hand-held extinguisher fuel resets on respawn (metadata, one-way save change).
 - S7 step 3 gap: two players filling one container past its size; their server-side area check.
 - Aurora keypad console on a child object; a second Precursor key terminal under one root; laser-cut doors that only

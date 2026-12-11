@@ -88,6 +88,10 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
             case RadiationMetadata radiationMetadata:
                 return entity.Metadata is not RadiationMetadata currentRadiation || RadiationMetadata.IsProgress(currentRadiation.Health, radiationMetadata.Health);
 
+            // Same for a Cyclops breach: two welders must not push it backwards (FIX_SPEC S21)
+            case CyclopsDamagePointMetadata damagePointMetadata:
+                return entity.Metadata is not CyclopsDamagePointMetadata currentDamagePoint || CyclopsDamagePointMetadata.IsProgress(currentDamagePoint.Health, damagePointMetadata.Health);
+
             // A base's single metadata slot holds its flood levels (S5b). Builds before FIX_SPEC S20 sent the state of any door
             // built into the base there, which wiped them; doors in wrecks carry their own entity and keep their state.
             case BulkheadDoorMetadata when entity is BuildEntity:

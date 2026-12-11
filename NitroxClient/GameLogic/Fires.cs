@@ -126,26 +126,22 @@ namespace NitroxClient.GameLogic
                 packetSender.Send(packet);
             }
 
-            if (remoteDouseRates.TryGetValue(fireId, out Dictionary<SessionId, float> rates))
+            // Smoothly apply damage effect from other players
+            float douseAmount = GetRemoteDouseRate(fireId) * Time.deltaTime;
+            if (douseAmount > 0f)
             {
-                // Smoothly apply damage effect from other players
-                float douseAmount = rates.Values.Sum() * Time.deltaTime;
-                if (douseAmount > 0f)
+                if (fire.livemixin.health - douseAmount > 0.1f)
                 {
-                    if (fire.livemixin.health - douseAmount > 0.1f)
+                    using (PacketSuppressor<FireDoused>.Suppress())
                     {
-                        using (PacketSuppressor<FireDoused>.Suppress())
-                        {
-                            fire.Douse(douseAmount);
-                        }
+                        fire.Douse(douseAmount);
                     }
-                    else
-                    {
-                        // We should be about to receive an extinguish packet. If not,
-                        // something has gone wrong (e.g. player left while dousing),
-                        // so reset everything in case the rates are now invalid
-                        rates.Clear();
-                    }
+                }
+                else
+                {
+                    // We should be about to receive an extinguish packet. If not,
+                    // something has gone wrong, so reset everything in case the rates are now invalid
+                    remoteDouseRates.Remove(fireId);
                 }
             }
 
@@ -192,15 +188,43 @@ namespace NitroxClient.GameLogic
 
             if (health <= 0f)
             {
-                fire.Extinguished();
+                // Not twice (this game may have put it out too): Fire.Extinguished has no guard of its own, and for the escape
+                // pod's intro fire it ends the intro (IntroLifepodDirector.ConcludeIntroSequence), which opens the PDA.
+                if (!fire.IsExtinguished())
+                {
+                    fire.Extinguished();
+                }
                 Unregister(fireId);
                 return;
             }
 
             if (!oneShot && sessionId.HasValue)
             {
-                remoteDouseRates.TryAdd(fireId, []);
-                remoteDouseRates[fireId][sessionId.Value] = douseRate;
+                SetRemoteDouseRate(fireId, sessionId.Value, douseRate);
+            }
+        }
+
+        public void SetRemoteDouseRate(NitroxId fireId, SessionId sessionId, float douseRate)
+        {
+            remoteDouseRates.TryAdd(fireId, []);
+            remoteDouseRates[fireId][sessionId] = douseRate;
+        }
+
+        /// <returns>How much per second the other players are dousing the fire, together.</returns>
+        public float GetRemoteDouseRate(NitroxId fireId)
+        {
+            return remoteDouseRates.TryGetValue(fireId, out Dictionary<SessionId, float> rates) ? rates.Values.Sum() : 0f;
+        }
+
+        /// <summary>
+        ///     A player who leaves while spraying never sends that they stopped: without this, their last rate would keep
+        ///     shrinking the fire in this game.
+        /// </summary>
+        public void ForgetPlayer(SessionId sessionId)
+        {
+            foreach (Dictionary<SessionId, float> rates in remoteDouseRates.Values)
+            {
+                rates.Remove(sessionId);
             }
         }
 
