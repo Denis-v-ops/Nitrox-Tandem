@@ -20,6 +20,7 @@ public enum PartnerSignalMode
 /// <param name="LinkCut">Either player is in signal interference (COOP_FEATURES_SPEC D2).</param>
 /// <param name="SecondsSinceContact">While the link is cut: seconds since it was cut.</param>
 /// <param name="Distress">The partner is down and calls for help (COOP_FEATURES_SPEC D3).</param>
+/// <param name="SelfDowned">The local player is down and waits for help: they watch their partners come.</param>
 public readonly record struct PartnerSignalContext(
     PartnerSignalMode Mode,
     float Distance,
@@ -29,14 +30,19 @@ public readonly record struct PartnerSignalContext(
     float DefaultRange,
     bool LinkCut = false,
     float SecondsSinceContact = 0,
-    bool Distress = false);
+    bool Distress = false,
+    bool SelfDowned = false);
 
 /// <summary>
 ///     How the partner's marker and name tag look. Only fields of the <see cref="PingInstance" /> are changed, never its
 ///     visibility or colour: those calls are sent to the server as the player's ping preference.
 /// </summary>
 /// <param name="Frozen">The marker stays where contact was lost instead of following the partner.</param>
-public readonly record struct PartnerSignalLook(string Rule, float MinDist, float Range, bool NameTagVisible, bool Frozen = false)
+/// <param name="Emphasized">
+///     Someone is down: the marker is drawn at full strength with its label and distance always on, also at the screen
+///     edge, and even if the partner's marker is switched off in the PDA (<see cref="PartnerMarkerEmphasis" />).
+/// </param>
+public readonly record struct PartnerSignalLook(string Rule, float MinDist, float Range, bool NameTagVisible, bool Frozen = false, bool Emphasized = false)
 {
     /// <summary>
     ///     A <c>minDist</c> no camera gets beyond: <c>uGUI_Pings</c> then hides the marker.
@@ -58,9 +64,10 @@ public static class PartnerSignalRules
 {
     /// <summary>
     ///     Checked in order. "Faint" applies always, so it stays last: COOP_FEATURES_SPEC D2 ("last contact") goes in front
-    ///     of it, and D3 ("distress") in front of both, because a distress call gets through interference.
+    ///     of it, and D3 ("distress") in front of both, because a distress call gets through interference. "Help" (the
+    ///     downed player watching a partner who is up) comes right after "distress": a partner who is down too stays red.
     /// </summary>
-    public static readonly List<IPartnerSignalRule> Rules = [new DistressRule(), new LastContactRule(), new FaintSignalRule()];
+    public static readonly List<IPartnerSignalRule> Rules = [new DistressRule(), new HelpRule(), new LastContactRule(), new FaintSignalRule()];
 
     /// <summary>
     ///     The name of the object <c>PlayerModelManager.AttachPing</c> creates for a player's marker.
@@ -210,7 +217,7 @@ public sealed class DistressRule : IPartnerSignalRule
         {
             return false;
         }
-        look = new PartnerSignalLook(NAME, MIN_DIST, RANGE, context.Distance <= context.NameTagRange, Frozen: true);
+        look = new PartnerSignalLook(NAME, MIN_DIST, RANGE, context.Distance <= context.NameTagRange, Frozen: true, Emphasized: true);
         return true;
     }
 
@@ -223,4 +230,26 @@ public sealed class DistressRule : IPartnerSignalRule
     ///     Whole seconds left for the label, rounded up so it reads 1 until the end.
     /// </summary>
     public static int SecondsLabel(float secondsLeft) => Math.Max(0, (int)Math.Ceiling(secondsLeft));
+}
+
+/// <summary>
+///     The other side of D3 (proposed 2026-12-11): while the local player is down, each partner who is up shows as a live
+///     marker at full strength with their distance, in every mode and through interference, so the downed player sees
+///     where help is and whether it is coming. It gives no edge: a downed player can't move or act. The marker keeps the
+///     partner's own colour, so red always means "someone is down".
+/// </summary>
+public sealed class HelpRule : IPartnerSignalRule
+{
+    public const string NAME = "help";
+
+    public bool TryGetLook(in PartnerSignalContext context, out PartnerSignalLook look)
+    {
+        look = default;
+        if (!context.SelfDowned)
+        {
+            return false;
+        }
+        look = new PartnerSignalLook(NAME, DistressRule.MIN_DIST, DistressRule.RANGE, context.Distance <= context.NameTagRange, Emphasized: true);
+        return true;
+    }
 }

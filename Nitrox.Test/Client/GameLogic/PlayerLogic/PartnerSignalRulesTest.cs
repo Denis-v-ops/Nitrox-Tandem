@@ -4,7 +4,7 @@ namespace Nitrox.Test.Client.GameLogic.PlayerLogic;
 
 /// <summary>
 ///     COOP_FEATURES_SPEC F1: how the partner's marker and name tag look by distance, sight and setting; D2: the last
-///     contact while the line is cut; D3: the distress call (L1).
+///     contact while the line is cut; D3: the distress call, and the downed player watching for help (L1).
 /// </summary>
 [TestClass]
 public class PartnerSignalRulesTest
@@ -129,10 +129,11 @@ public class PartnerSignalRulesTest
     }
 
     [TestMethod]
-    public void D2_LastContactRuleComesBeforeFaint_D3DistressBeforeBoth()
+    public void D2_LastContactRuleComesBeforeFaint_D3DistressAndHelpBeforeBoth()
     {
         PartnerSignalRules.Rules[0].Should().BeOfType<DistressRule>();
-        PartnerSignalRules.Rules[1].Should().BeOfType<LastContactRule>();
+        PartnerSignalRules.Rules[1].Should().BeOfType<HelpRule>();
+        PartnerSignalRules.Rules[2].Should().BeOfType<LastContactRule>();
         PartnerSignalRules.Rules[^1].Should().BeOfType<FaintSignalRule>();
     }
 
@@ -160,6 +161,61 @@ public class PartnerSignalRulesTest
         }
         DistressLook(PartnerSignalMode.FAINT, 2).NameTagVisible.Should().BeTrue();
         DistressLook(PartnerSignalMode.FAINT, 2).MinDist.Should().BeGreaterThan(2, "right at the body the marker hides");
+    }
+
+    private static PartnerSignalLook HelpLook(PartnerSignalMode mode, float distance, bool linkCut = false, bool inSight = false, bool partnerDown = false) =>
+        PartnerSignalRules.GetLook(new PartnerSignalContext(mode, distance, inSight, NAME_TAG_RANGE, PREFAB_MIN_DIST, PREFAB_RANGE, LinkCut: linkCut, SecondsSinceContact: 2.6f,
+                                                            Distress: partnerDown, SelfDowned: true));
+
+    [TestMethod]
+    public void D3_WhileDown_YouSeeYourPartnersLive_AtFullStrength_InEveryMode_ThroughInterference()
+    {
+        foreach (PartnerSignalMode mode in new[] { PartnerSignalMode.FAINT, PartnerSignalMode.ALWAYS, PartnerSignalMode.OFF })
+        {
+            foreach (float distance in new[] { 20f, 150f, 800f })
+            {
+                foreach (bool linkCut in new[] { false, true })
+                {
+                    PartnerSignalLook look = HelpLook(mode, distance, linkCut, inSight: distance < 25);
+                    look.Rule.Should().Be(HelpRule.NAME, $"{mode} at {distance} m, link cut {linkCut}");
+                    look.MarkerHidden.Should().BeFalse("faint, Off, in sight and the D2 flicker would hide it");
+                    ((distance - look.MinDist) / look.Range).Should().BeGreaterThanOrEqualTo(1, "the game's full marker alpha");
+                    look.Frozen.Should().BeFalse("a live track: you watch help come");
+                    look.Emphasized.Should().BeTrue();
+                }
+            }
+        }
+        HelpLook(PartnerSignalMode.FAINT, 2).MinDist.Should().BeGreaterThan(2, "right at the body the marker hides");
+    }
+
+    [TestMethod]
+    public void D3_WhileDown_APartnerWhoIsDownTooStaysADistressCall()
+    {
+        PartnerSignalLook look = HelpLook(PartnerSignalMode.FAINT, 150, partnerDown: true);
+        look.Rule.Should().Be(DistressRule.NAME);
+        look.Frozen.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void D3_OnlyADownCallsForTheStrongMarker()
+    {
+        DistressLook(PartnerSignalMode.FAINT, 150).Emphasized.Should().BeTrue();
+        Look(PartnerSignalMode.FAINT, 150).Emphasized.Should().BeFalse();
+        Look(PartnerSignalMode.ALWAYS, 150).Emphasized.Should().BeFalse();
+        PartnerSignalRules.GetLook(new PartnerSignalContext(PartnerSignalMode.FAINT, 400, false, NAME_TAG_RANGE, PREFAB_MIN_DIST, PREFAB_RANGE, LinkCut: true))
+                          .Emphasized.Should().BeFalse("the D2 last contact stays faint");
+    }
+
+    [TestMethod]
+    public void D3_TheStrongMarkerPopsWithEachPulse()
+    {
+        PartnerMarkerEmphasis.Scale(null).Should().Be(1, "no pulses: the help marker");
+        PartnerMarkerEmphasis.Scale(0).Should().Be(PartnerMarkerEmphasis.POP_SCALE);
+        PartnerMarkerEmphasis.Scale(PartnerMarkerEmphasis.POP_SECONDS / 2).Should().BeApproximately((PartnerMarkerEmphasis.POP_SCALE + 1) / 2, 0.001f);
+        PartnerMarkerEmphasis.Scale(PartnerMarkerEmphasis.POP_SECONDS).Should().Be(1);
+        PartnerMarkerEmphasis.Scale(4).Should().Be(1);
+        PartnerMarkerEmphasis.Scale(-1).Should().Be(1, "a clock that went back");
+        PartnerMarkerEmphasis.ICON_ALPHA.Should().BeGreaterThan(0.5f, "the game draws markers at 0.5 at most");
     }
 
     [TestMethod]

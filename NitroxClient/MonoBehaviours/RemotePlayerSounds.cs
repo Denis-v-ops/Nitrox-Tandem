@@ -56,8 +56,8 @@ public class RemotePlayerSounds : MonoBehaviour
     }
 
     /// <summary>
-    ///     Plays a pain sound on the partner's body, as their game did (also the hook for the T1 "downed" sound). Like the
-    ///     game, a kind that is still playing isn't restarted.
+    ///     Plays a pain sound on the partner's body, as their game did. Like the game, a kind that is still playing isn't
+    ///     restarted.
     /// </summary>
     public void PlayPain(PainKind kind)
     {

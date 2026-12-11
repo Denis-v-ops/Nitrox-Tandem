@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using FMOD.Studio;
 using Nitrox.Model.Core;
 using Nitrox.Model.Subnautica.Packets;
 using NitroxClient.Communication.Abstract;
 using NitroxClient.GameLogic.Partner;
+using NitroxClient.GameLogic.PlayerLogic;
 using NitroxClient.MonoBehaviours;
 using UnityEngine;
 
@@ -15,6 +18,11 @@ namespace NitroxClient.GameLogic;
 ///     The server decides the window (<c>RescueService</c>); when it ends, the kill goes through and vanilla death and
 ///     Nitrox's death beacon run unchanged. Partners who are down are tracked here for their marker (D3) and revive action.
 /// </summary>
+/// <remarks>
+///     Who is down must be clear to each player (proposed 2026-12-11): the downed player hears their world muffled and
+///     their countdown names the nearest partner and how far away they are; the others get a message with the distance
+///     and the distress call's alarm (<see cref="PartnerSignal" />). A revive is announced to both.
+/// </remarks>
 public sealed class RescueWindow
 {
     /// <summary>
@@ -24,6 +32,24 @@ public sealed class RescueWindow
 
     public const float FADE_MAX = 0.75f;
     public const float FADE_PERIOD = 2.5f;
+
+    /// <summary>
+    ///     While the local player is down their world sounds muffled, through this FMOD snapshot of the game's. Only their
+    ///     game plays it, so it tells them that they are the one who is down. Picked by its name (H): how it sounds needs a
+    ///     windowed check.
+    /// </summary>
+    public const string DOWNED_SNAPSHOT = "snapshot:/LOWPASS";
+
+    /// <summary>
+    ///     Played for the revived player only: the game's first aid kit sound (not on Nitrox's sound whitelist, so it isn't
+    ///     sent to anyone).
+    /// </summary>
+    public const string REVIVED_SOUND = "event:/player/use_first_aid";
+
+    /// <summary>
+    ///     Static: the session that started it may end while the player is down (quit to the main menu).
+    /// </summary>
+    private static EventInstance downedSnapshot;
 
     private readonly LocalPlayer localPlayer;
     private readonly IPacketSender packetSender;
@@ -48,9 +74,13 @@ public sealed class RescueWindow
         this.playerManager = playerManager;
         this.seamothHitch = seamothHitch;
         playerManager.OnRemove += (sessionId, _) => partnerWindowEnds.Remove(sessionId);
+        // Once, however many sessions: quitting to the main menu while down must not keep the world muffled
+        Multiplayer.OnAfterMultiplayerEnd -= StopDownedAudio;
+        Multiplayer.OnAfterMultiplayerEnd += StopDownedAudio;
         // Static for the patches: a new session starts up
         SetUp();
         LastFade = 0;
+        LastAlert = "";
     }
 
     public enum LocalDownedState
@@ -93,6 +123,18 @@ public sealed class RescueWindow
     public static string LastCountdown { get; private set; } = "";
 
     /// <summary>
+    ///     The last message about someone going down or being revived (for the dev bridge: windowless games draw no
+    ///     screen).
+    /// </summary>
+    public static string LastAlert { get; private set; } = "";
+
+    /// <summary>
+    ///     The local player's world is muffled because they are down (for the dev bridge: whether the snapshot was asked
+    ///     for, even where the game has no sound).
+    /// </summary>
+    public static bool DownedAudioOn { get; private set; }
+
+    /// <summary>
     ///     Called by the <c>LiveMixin.Kill</c> prefix for the local player.
     /// </summary>
     /// <returns>True if the player went down instead, and the kill must not run.</returns>
@@ -122,6 +164,8 @@ public sealed class RescueWindow
         State = LocalDownedState.WAITING;
         pendingSince = Time.unscaledTime;
         packetSender.Send(new PlayerDowned(default, 0, airEndsAt < 0 ? PlayerDowned.NO_AIR_LIMIT : airEndsAt - pendingSince));
+        // Last: the down is recorded and the server asked, whatever the sound does
+        StartDownedAudio();
         return true;
     }
 
@@ -133,10 +177,20 @@ public sealed class RescueWindow
     {
         if (playerId != localPlayer.SessionId)
         {
-            partnerWindowEnds[playerId] = Time.unscaledTime + DownedRules.DeadlineSeconds(windowSeconds, airSeconds);
+            bool alreadyDown = partnerWindowEnds.ContainsKey(playerId);
+            float deadline = DownedRules.DeadlineSeconds(windowSeconds, airSeconds);
+            partnerWindowEnds[playerId] = Time.unscaledTime + deadline;
             if (playerManager.TryFind(playerId, out RemotePlayer partner))
             {
                 SetPartnerDowned(partner, true);
+                if (!alreadyDown && partner.Body && Player.main)
+                {
+                    float distance = Vector3.Distance(Player.main.transform.position, partner.Body.transform.position);
+                    Alert(Language.main.Get("Nitrox_RescuePartnerDown")
+                                  .Replace("{PLAYER}", partner.PlayerName)
+                                  .Replace("{DISTANCE}", DownedRules.Meters(distance).ToString())
+                                  .Replace("{SECONDS}", DistressRule.SecondsLabel(deadline).ToString()));
+                }
             }
             return;
         }
@@ -152,19 +206,28 @@ public sealed class RescueWindow
         }
         State = LocalDownedState.DOWN;
         windowEndsAt = Time.unscaledTime + windowSeconds;
+        // Already on unless the player rejoined while down
+        StartDownedAudio();
     }
 
     /// <summary>
     ///     A <see cref="PlayerRevived" /> from the server.
     /// </summary>
-    public void OnRevived(SessionId playerId, float health)
+    public void OnRevived(SessionId playerId, SessionId rescuerId, float health)
     {
+        string rescuerName = playerManager.TryFind(rescuerId, out RemotePlayer rescuer) ? rescuer.PlayerName : "";
         if (playerId != localPlayer.SessionId)
         {
-            partnerWindowEnds.Remove(playerId);
+            bool wasDown = partnerWindowEnds.Remove(playerId);
             if (playerManager.TryFind(playerId, out RemotePlayer partner))
             {
                 SetPartnerDowned(partner, false);
+                if (wasDown)
+                {
+                    Alert(rescuerId == localPlayer.SessionId
+                              ? Language.main.Get("Nitrox_ReviveYouRevived").Replace("{PLAYER}", partner.PlayerName)
+                              : Language.main.Get("Nitrox_RevivePartnerRevived").Replace("{PLAYER}", partner.PlayerName).Replace("{RESCUER}", rescuerName));
+                }
             }
             return;
         }
@@ -185,6 +248,8 @@ public sealed class RescueWindow
         Inventory.main.quickSlots.SetIgnoreHotkeyInput(false);
         player.GetPDA().SetIgnorePDAInput(false);
         SetUp();
+        Alert(Language.main.Get("Nitrox_ReviveRevivedBy").Replace("{PLAYER}", rescuerName));
+        FMODUWE.PlayOneShotImpl(REVIVED_SOUND, player.transform.position, 1f);
     }
 
     /// <summary>
@@ -262,9 +327,93 @@ public sealed class RescueWindow
         SecondsLeft = Mathf.Max(0, windowEndsAt - now);
         AirSecondsLeft = airEndsAt < 0 ? -1 : Mathf.Max(0, airEndsAt - now);
         float shown = DownedRules.DeadlineSeconds(SecondsLeft, AirSecondsLeft);
-        string key = shown < SecondsLeft ? "Nitrox_RescueDownedAir" : "Nitrox_RescueDowned";
-        LastCountdown = Language.main.Get(key).Replace("{SECONDS}", Mathf.CeilToInt(shown).ToString());
+        bool air = shown < SecondsLeft;
+        // Who can come, and how far away they are: the downed player sees help coming (their marker shows too, HelpRule)
+        PartnerDistance? helper = DownedRules.NearestHelper(GetPartnerDistances());
+        string text;
+        if (helper is { } nearest)
+        {
+            text = Language.main.Get(air ? "Nitrox_RescueDownedAirHelper" : "Nitrox_RescueDownedHelper")
+                           .Replace("{PLAYER}", nearest.Name)
+                           .Replace("{DISTANCE}", DownedRules.Meters(nearest.Distance).ToString());
+        }
+        else
+        {
+            text = Language.main.Get(air ? "Nitrox_RescueDownedAir" : "Nitrox_RescueDowned");
+        }
+        LastCountdown = text.Replace("{SECONDS}", Mathf.CeilToInt(shown).ToString());
         HandReticle.main.SetText(HandReticle.TextType.Use, LastCountdown, false);
+    }
+
+    /// <summary>
+    ///     The muffled world while the local player is down. Stopped by <see cref="SetUp" /> (revive, death, a new session)
+    ///     and when the session ends.
+    /// </summary>
+    public static void StopDownedAudio()
+    {
+        DownedAudioOn = false;
+        try
+        {
+            if (downedSnapshot.isValid())
+            {
+                downedSnapshot.stop(STOP_MODE.ALLOWFADEOUT);
+                downedSnapshot.release();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[{nameof(RescueWindow)}] Couldn't stop {DOWNED_SNAPSHOT}: {ex.Message}");
+        }
+        downedSnapshot = default;
+    }
+
+    /// <summary>
+    ///     Never throws: it runs while the player is already down, and a failed sound must not leave them stuck there.
+    /// </summary>
+    private static void StartDownedAudio()
+    {
+        DownedAudioOn = true;
+        try
+        {
+            if (downedSnapshot.isValid())
+            {
+                return;
+            }
+            downedSnapshot = FMODUWE.GetEventImpl(DOWNED_SNAPSHOT);
+            if (downedSnapshot.isValid())
+            {
+                downedSnapshot.start();
+            }
+            else
+            {
+                Log.Warn($"[{nameof(RescueWindow)}] No FMOD snapshot {DOWNED_SNAPSHOT}: the downed player's world isn't muffled");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[{nameof(RescueWindow)}] Couldn't start {DOWNED_SNAPSHOT}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    ///     A message in the game's message list, also kept for the dev bridge.
+    /// </summary>
+    private static void Alert(string text)
+    {
+        LastAlert = text;
+        Log.InGame(text);
+    }
+
+    private IEnumerable<PartnerDistance> GetPartnerDistances()
+    {
+        Vector3 here = Player.main.transform.position;
+        foreach (RemotePlayer partner in playerManager.GetAll())
+        {
+            if (partner.Body)
+            {
+                yield return new PartnerDistance(partner.PlayerName, Vector3.Distance(here, partner.Body.transform.position), partnerWindowEnds.ContainsKey(partner.SessionId));
+            }
+        }
     }
 
     /// <summary>
@@ -365,6 +514,7 @@ public sealed class RescueWindow
         AirSecondsLeft = -1;
         airEndsAt = -1;
         LastCountdown = "";
+        StopDownedAudio();
     }
 
     private static void SetPartnerDowned(RemotePlayer partner, bool downed)

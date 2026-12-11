@@ -1,12 +1,13 @@
 using NitroxClient.GameLogic;
 using UnityEngine;
-using static Nitrox.Model.Subnautica.Packets.PlayerPainSound;
 
 namespace NitroxClient.MonoBehaviours;
 
 /// <summary>
 ///     A downed partner's body (COOP_FEATURES_SPEC T1): it collapses with the game's <c>player_death</c> animation and
-///     stays down, and a weak pain sound comes from it every few seconds so a rescuer can follow it in the dark (D1).
+///     stays down. It makes no sound of its own (proposed 2026-12-11): a pain sound from it every few seconds was the
+///     game's own player voice, heard without a direction, so it sounded as if you were the one hurt. The rescuer follows
+///     the distress call instead (<see cref="PartnerSignal" />).
 /// </summary>
 /// <remarks>
 ///     The death clips play once (about 1.2 s) and the animator's "Death" layer then goes back to its empty state (A0
@@ -24,13 +25,9 @@ public class DownedPose : MonoBehaviour
     /// </summary>
     public const float HOLD_AT = 0.9f;
 
-    public const float SOUND_INTERVAL = 4f;
-
-    private RemotePlayer remotePlayer;
     private Animator animator;
     private int layer = -1;
     private int deathStateHash;
-    private float nextSoundTime;
 
     /// <summary>
     ///     The animator is stopped in the collapsed pose (for the dev bridge).
@@ -41,14 +38,12 @@ public class DownedPose : MonoBehaviour
 
     public void Begin(RemotePlayer player)
     {
-        remotePlayer = player;
         animator = player.PlayerModel.GetComponent<Animator>();
         layer = animator.GetLayerIndex(DEATH_LAYER);
         animator.speed = 1f;
         animator.SetTrigger(DEATH_TRIGGER);
         Held = false;
         deathStateHash = 0;
-        nextSoundTime = Time.time + 1f;
         enabled = true;
     }
 
@@ -72,14 +67,6 @@ public class DownedPose : MonoBehaviour
         if (!Held && layer >= 0)
         {
             HoldWhenCollapsed();
-        }
-        if (Time.time >= nextSoundTime)
-        {
-            nextSoundTime = Time.time + SOUND_INTERVAL;
-            if (remotePlayer.Body && remotePlayer.Body.TryGetComponent(out RemotePlayerSounds sounds))
-            {
-                sounds.PlayPain(PainKind.WITHOUT_TANK_LIGHT);
-            }
         }
     }
 
