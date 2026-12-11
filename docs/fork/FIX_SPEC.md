@@ -1307,6 +1307,40 @@ critical alerts" work and were left alone.
 (only next to the Cyclops); animation sounds that windowless games don't start (the bay's `seamoth/undock` never fired;
 other animators that cull may behave differently windowed).
 
+
+---
+
+## S20: Base bulkhead doors wipe the base's flood level
+
+Found while comparing with the Nitrox-AI fork (`leondood1298/Nitrox-AI`, items S20–S24 are ported from it by hand, not
+cherry-picked: its commits are large squashes).
+
+**Cause (confirmed, Nitrox code and decompiled 83031):**
+- `BulkheadDoor_SetState_Patch` sends `BulkheadDoorMetadata` on the nearest parent `NitroxEntity`. A door built into a
+  base has none of its own, so that is the `Base`. The server's `EntityMetadataUpdateProcessor` replaces an entity's one
+  metadata, so the base's `BaseFloodMetadata` (S5b) is gone and the flood level is lost on the next restart.
+- `Base.cs` (`SpawnPiece` path for bulkhead faces) calls `BulkheadDoor.SetState` for every door on every geometry
+  rebuild, so this also happens without anyone touching a door.
+- On load, `BulkheadDoorMetadataProcessor` applied the state to `GetComponentInChildren<BulkheadDoor>()`, the base's
+  first door, whichever door it was. A door's `onStateChange` sets the base face and recomputes the water flow
+  (`Base.UpdateFlowDataForCellAndNeighbors`), so the wrong door changes how the base floods.
+
+**Stopgap (branch `fix/bulkhead-door-base-stopgap`):**
+- The patch skips a door whose entity is a `Base`. Doors in wrecks have their own entity and are unchanged.
+- The server refuses `BulkheadDoorMetadata` sent to a `BuildEntity`, and drops one stored on a base by an older build
+  when the world loads (`WorldService`, global roots). The client's processor ignores one on a `Base`. Such a base loads
+  without flood data; its lock holder's game sends the levels again (`BaseFlooding`, `LastSent` starts empty).
+- **Cost:** until the proper fix, opening a base door no longer shows in the partner's game. It already only reached
+  the partner's first door before. A door's state is still in the base's faces, which the next build operation saves.
+- No save-format change.
+
+**Proper fix (to do):** give each base door its own entity, as Nitrox-AI does.
+
+**Automated check:** L2 `BulkheadDoorOnBaseTest`: a door state sent to a base is neither stored nor relayed and the
+flood levels survive a restart and reach a late joiner; a wreck door keeps its state; a base saved with a door state
+loads with none. Negative control: without the server changes both tests fail. The client half (the patch no longer
+sending) is not checked in game.
+
 ---
 
 ## After the top 10 (Tier 1, in rough order)
@@ -1410,3 +1444,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-12-06 | S19 (new) | Branch `fix/vehicle-sound-audience` (on `fix/crush-alarm-occupant`). Probe of vehicle and sub sounds reaching an uninvolved player: 30 actions, one offender (#2549: the Cyclops bay's 2D `seamoth/dock` animation sound). `AnimationSound_OnAnimationSound_Patch` plays a 2D vehicle/sub animation sound only for a player aboard; `VehicleAudience` also counts the pilot of a vehicle docked there. Bridge `sounds`: `is3D`, `maxDistance`, `volume`, `audible`, `sounds describe`, `sounds trace`, subtitles by key (`Subtitles.Add`) | L3 windowless `S19-VehicleSoundAudience.ps1` (asserts by default since the merge; `-ReportOnly` only reports): **PASS, 65 checks** (nothing audible for Bob 560 m away in any action; Alice still hears `seamoth/dock` when she docks, Bob hears it when aboard). **Negative control** (patch file moved out, `-Only Seamoth`): FAIL, 1 of 22 (`seamoth/dock` audible in Bob's game). `dotnet test`: 789 pass, 13 skipped. Not heard with sound; Prawn arms and torpedo firing not checked |
 | 2026-12-06 | S19 | Follow-up: the docking-sound gate narrowed to Seamoth, Prawn and Cyclops (bases keep the game's behaviour; none measured); S19 gained `-BobNear` (Bob 15 m beside the Cyclops hull: no 2D sound or subtitle may reach him, 3D and Nitrox's radius-limited relays may) and the Prawn's moonpool docking | L3 windowless: `-Assert -Only Seamoth,Cyclops,Moonpool` **PASS, 60 checks** (Prawn moonpool dock/undock: nothing audible 720 m away); `-Assert -BobNear -Only Cyclops` **PASS, 28 checks** (shield state reached Bob's game; he got only 3D `outer_hatch_open`, `decoy_loop`, `shield_on_loop` and the radius-limited relayed `enter_hatch`). `dotnet test`: 789 pass, 13 skipped |
 | 2026-12-06 | Merge check | `coop` with S13b, S18, S19, COOP_FEATURES_SPEC T3 worn gear and T6 merged: `dotnet test` 797 pass, 13 skipped. Windowless `run-suite`: S6 PASS (14), S13 PASS (63, rejoin included), S18 PASS (59), S19 PASS (70), T3 GiveToGearedPartner PASS (71), T4 PASS (56), T6 PASS (40), T3 HandItemsOver 36 of 37 (the given flashlight's battery reads 99.1 % in both games vs 100 % on the server after the restart; fails the same on `coop` before these merges). Windowed S13b PASS (23). | Not run: the rest of the suite |
+| 2026-12-11 | S20 (new) | Branch `fix/bulkhead-door-base-stopgap`. Stopgap: `BulkheadDoor_SetState_Patch` skips doors whose entity is a `Base`; the server refuses `BulkheadDoorMetadata` on a `BuildEntity` and drops one stored on a base at load; the client ignores one on a `Base`. Base doors no longer sync to the partner until the proper fix. No save-format change. | `dotnet build`, `dotnet test`. L2 `BulkheadDoorOnBaseTest` (2 tests) pass; both fail with the server changes reverted. Not checked in game: the patch no longer sending (client side). |

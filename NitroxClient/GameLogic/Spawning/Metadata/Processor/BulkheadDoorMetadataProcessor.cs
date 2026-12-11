@@ -8,6 +8,14 @@ public class BulkheadDoorMetadataProcessor : EntityMetadataProcessor<BulkheadDoo
 {
     public override void ProcessMetadata(GameObject gameObject, BulkheadDoorMetadata metadata)
     {
+        // Older builds stored the state of whichever base door was toggled last on the Base itself (FIX_SPEC S20). It doesn't
+        // say which door, and opening the wrong one changes how water flows: such a base has no flood data, nothing else.
+        if (gameObject.TryGetComponent(out Base _))
+        {
+            Log.Debug($"[{nameof(BulkheadDoorMetadataProcessor)}] Ignoring a door state stored on base {gameObject.name}");
+            return;
+        }
+
         if (!gameObject.TryGetComponent(out BulkheadDoor bulkheadDoor))
         {
             bulkheadDoor = gameObject.GetComponentInChildren<BulkheadDoor>();

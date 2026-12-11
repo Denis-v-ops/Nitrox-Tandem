@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Nitrox.Model.DataStructures;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Bases;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 using Nitrox.Server.Subnautica.Models.GameLogic;
 using Nitrox.Server.Subnautica.Models.GameLogic.Entities;
@@ -86,6 +87,12 @@ internal sealed class EntityMetadataUpdateProcessor(PlayerManager playerManager,
             // and reset its fix time (MULTINAUGHTICA_SPEC M2)
             case RadiationMetadata radiationMetadata:
                 return entity.Metadata is not RadiationMetadata currentRadiation || RadiationMetadata.IsProgress(currentRadiation.Health, radiationMetadata.Health);
+
+            // A base's single metadata slot holds its flood levels (S5b). Builds before FIX_SPEC S20 sent the state of any door
+            // built into the base there, which wiped them; doors in wrecks carry their own entity and keep their state.
+            case BulkheadDoorMetadata when entity is BuildEntity:
+                logger.ZLogDebug($"Ignoring a bulkhead door state from {sendingPlayer.Name} sent to base {entity.Id}");
+                return false;
 
             // Allow metadata updates from any player by default
             default:
