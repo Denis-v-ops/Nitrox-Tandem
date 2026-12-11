@@ -1504,6 +1504,57 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
 - **Follow-up:** the aim (past the own vehicle and, at the helm, the Cyclops; 0.5 m minimum; the partner's body as a
   "Look! *name*" ping) is [MULTINAUGHTICA_SPEC M9](MULTINAUGHTICA_SPEC.md#m9-ping-aim-xss-follow-up-to-coop-f2).
 
+### F2b: How a ping feels (branch `feat/f2-ping-feel`)
+- **Before F2b:**
+  - A ping is only a HUD marker (the game's beacon-style icon and a label). Nothing shows in the world.
+  - Its sound is the Cyclops sonar (`event:/sub/cyclops/sonar`), fairly loud, played at the listener's own position, so
+    it gives no direction.
+  - A ping stays where it was placed: one on a creature is left behind when the creature moves.
+  - No outline: the game has no highlight system to reuse (`game-src` has only `HighlightingRendererProvider`, a data
+    holder, and `VoxelandHighlight` for terrain), so that part of the wish is left out.
+- **Built:**
+  - **Follow.** `PlayerPingCreated` carries `TargetId` (the creature, the item or the partner's body that `PingTarget`
+    classified on; null for "come here", which marks a place) and `TargetOffset`, the ping in the target's local space.
+    Each game follows its own copy (`NitroxEntity.TryGetObjectFrom`): the sender the object it hit, the receiver the one
+    with that id, at the same spot on it. The ping isn't parented to the target; `PlayerPing.LateUpdate` copies the
+    position. When the target is destroyed, unloaded or inactive (an item picked up into an inventory), or the receiver
+    doesn't have it, the ping stays where it last was. A partner's body (`RemotePlayer.cs:175`) and that player's own
+    `Player.mainObject` (`PlayerInitialSyncProcessor.cs:62`) have the same id, so the pinged player's ping follows
+    themselves.
+  - **In the world.** `PlayerPingPulse`, a child of the ping: a ring on a world-space canvas (a UI `Image` with the
+    default UI shader, which every uGUI game has; the ring texture is drawn at startup, no asset bundle) that faces the
+    camera, grows from 0.4 to 2.5 m and fades, and a point light (5 m, no shadows) that pulses with it. Danger red,
+    otherwise the sender's colour (also when the marker shows an item's icon in white). Period: Danger 0.8 s, Look 1.4 s,
+    Come here 2 s. Beyond 25 m from the camera the ring is scaled with the distance, so a far ping is still seen; within
+    2.5 m of the camera (a ping on yourself) it shows neither ring nor light. The rules are in `PingRules`.
+  - **Sound.** `event:/interface/ping` (the metal detector's short ping, D3's distress pulse uses it too), played
+    `SOUND_DISTANCE` (4 m) from the camera toward the ping, at the ping when it is closer, so it is heard at any range
+    and from its side. Volume 0.45 (Danger 0.6) near, half that at 250 m. A miss still plays the dive reel sound.
+- **Tests:**
+  - L1 `PingRulesTest`: pulse period per kind, phase, ring growth and fading, the ring's size at distance, the sound's
+    distance and volume.
+  - L2 `ContextPingTest`: the target id and offset reach the partner; none for a ping without a target.
+  - L3 windowless `tools/scenarios/F2b-PingFeel.ps1`: which sound events FMOD places in 3D; Danger on a Stalker (both
+    games follow it, ring, light and sound), the Stalker moved by the game that simulates it; Look on titanium, then
+    picked up; Come here follows nothing; a ping at Bob follows him on both games, with no ring on his own camera.
+- **Findings (windowless, 2026-12-11):** FMOD places `event:/interface/ping`, `event:/sub/cyclops/sonar`,
+  `.../cyclops/interface_popup` and `event:/tools/scanner/scan_complete` in 3D; `event:/interface/select` is 2D. The
+  ring's image renders with `UI/Default`. A ring hidden near the camera never had its colour set (it stayed white): the
+  colour is now set when the ring is made.
+- **Verified:** Debug and Release builds; `dotnet test` passes (L1, L2). L3 windowless `F2b-PingFeel.ps1` PASS (92
+  checks, rig 1): both games follow the Stalker, also after the game that simulates it moved it 11 m (each ping within
+  about 0.1 m of its offset on that game's copy), follow the titanium and stop at the spot when Alice picks it up,
+  follow Bob (Alice's game his body, his game his own player, the same id); ring, light, colours and periods per kind;
+  the sound 4 m from the camera toward the ping (cos 1), volume 0.57-0.59, 3D. **Negative control:** without the
+  position copy in `PlayerPing.LateUpdate` the scenario FAILS 6 checks, exactly the follow ones. Regressions:
+  `F2-ContextPings.ps1` PASS (145 checks, the dead Reefback row reported, not checked) and `M9-PingAim.ps1` PASS (45).
+- **Not verified:** the look (windowless games don't render: whether the ring reads well underwater, a ring at the
+  ground half hidden by it, the light's strength) and the loudness (no sound in batch mode); both need a windowed run
+  and ears. Using the same sound as D3's distress pulse is a choice to revisit after listening:
+  `event:/sub/cyclops/interface_popup` and `event:/tools/scanner/scan_complete` are 3D alternatives.
+- **Changed for the pinged player:** a "Look! *name*" ping at a partner now follows them on their own game too, so its
+  marker (hidden within `minDist` 5 m) never shows at the spot they left; they still hear it.
+
 ---
 
 ## 8. Dread: keeping it scary

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using NitroxClient.GameLogic.PlayerLogic;
 using UnityEngine;
@@ -17,30 +18,48 @@ internal static class PingTarget
     /// <param name="techType">The creature (Danger), the item or <see cref="PLAYER_TECH_TYPE" /> (Look) that was pinged, None for "come here".</param>
     public static PingKind Classify(GameObject hitObject, out TechType techType)
     {
+        return Classify(hitObject, out techType, out _);
+    }
+
+    /// <param name="target">
+    ///     The object the kind was decided on, which the ping follows: the creature, the item, or the partner's body. Null
+    ///     for "come here", which marks a place.
+    /// </param>
+    public static PingKind Classify(GameObject hitObject, out TechType techType, out GameObject? target)
+    {
         techType = TechType.None;
+        target = null;
         if (!hitObject)
         {
             return PingKind.ComeHere;
         }
 
         // A partner's body, or what they hold: checked first, a held item is a Pickupable too.
-        if (hitObject.GetComponentInParent<RemotePlayerIdentifier>())
+        RemotePlayerIdentifier partner = hitObject.GetComponentInParent<RemotePlayerIdentifier>();
+        if (partner)
         {
             techType = PLAYER_TECH_TYPE;
+            target = partner.gameObject;
             return PingRules.SelectKind(isAggressiveCreature: false, isLoot: false, isPartner: true);
         }
 
         Creature creature = hitObject.GetComponentInParent<Creature>();
         bool aggressive = creature && IsAggressive(creature);
         TechType lootTechType = TechType.None;
-        bool loot = !aggressive && TryGetLoot(hitObject, out lootTechType);
-        PingKind kind = PingRules.SelectKind(aggressive, loot);
-        techType = kind switch
+        GameObject? loot = null;
+        bool isLoot = !aggressive && TryGetLoot(hitObject, out lootTechType, out loot);
+        PingKind kind = PingRules.SelectKind(aggressive, isLoot);
+        switch (kind)
         {
-            PingKind.Danger => CraftData.GetTechType(creature.gameObject),
-            PingKind.Look => lootTechType,
-            _ => TechType.None
-        };
+            case PingKind.Danger:
+                techType = CraftData.GetTechType(creature.gameObject);
+                target = creature.gameObject;
+                break;
+            case PingKind.Look:
+                techType = lootTechType;
+                target = loot;
+                break;
+        }
         return kind;
     }
 
@@ -77,25 +96,35 @@ internal static class PingTarget
     /// </summary>
     public static bool TryGetLoot(GameObject hitObject, out TechType techType)
     {
+        return TryGetLoot(hitObject, out techType, out _);
+    }
+
+    /// <param name="loot">The pickupable, outcrop or deposit itself.</param>
+    public static bool TryGetLoot(GameObject hitObject, out TechType techType, [NotNullWhen(true)] out GameObject? loot)
+    {
         Pickupable pickupable = hitObject.GetComponentInParent<Pickupable>();
         if (pickupable)
         {
             techType = pickupable.GetTechType();
+            loot = pickupable.gameObject;
             return true;
         }
         BreakableResource breakable = hitObject.GetComponentInParent<BreakableResource>();
         if (breakable)
         {
             techType = CraftData.GetTechType(breakable.gameObject);
+            loot = breakable.gameObject;
             return true;
         }
         Drillable drillable = hitObject.GetComponentInParent<Drillable>();
         if (drillable)
         {
             techType = drillable.GetDominantResourceType();
+            loot = drillable.gameObject;
             return true;
         }
         techType = TechType.None;
+        loot = null;
         return false;
     }
 }

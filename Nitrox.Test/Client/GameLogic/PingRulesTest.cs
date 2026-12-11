@@ -63,4 +63,57 @@ public class PingRulesTest
         PingRules.ShowsForReceiver(receiverInterfered: true, senderInterfered: true, distanceToSender: 120f).Should().BeFalse();
         PingRules.ShowsForReceiver(receiverInterfered: false, senderInterfered: true, distanceToSender: 10f).Should().BeTrue();
     }
+
+    [TestMethod]
+    public void DangerPulsesFastest_APlaceSlowest()
+    {
+        PingRules.PulsePeriod(PingKind.Danger).Should().BeLessThan(PingRules.PulsePeriod(PingKind.Look));
+        PingRules.PulsePeriod(PingKind.Look).Should().BeLessThan(PingRules.PulsePeriod(PingKind.ComeHere));
+    }
+
+    [TestMethod]
+    public void PulseRepeats()
+    {
+        PingRules.PulsePhase(0f, 2f).Should().Be(0f);
+        PingRules.PulsePhase(1f, 2f).Should().BeApproximately(0.5f, 0.001f);
+        PingRules.PulsePhase(5f, 2f).Should().BeApproximately(0.5f, 0.001f, "the third pulse, halfway");
+        PingRules.PulsePhase(-1f, 2f).Should().Be(0f);
+    }
+
+    [TestMethod]
+    public void RingGrowsAndFadesWithinAPulse()
+    {
+        PingRules.PulseDiameter(0f, 10f).Should().Be(PingRules.PULSE_START_DIAMETER);
+        PingRules.PulseDiameter(1f, 10f).Should().Be(PingRules.PULSE_END_DIAMETER);
+        PingRules.PulseDiameter(0.5f, 10f).Should().BeGreaterThan((PingRules.PULSE_START_DIAMETER + PingRules.PULSE_END_DIAMETER) / 2f, "it grows fast, then slows");
+        PingRules.PulseStrength(0f).Should().Be(1f);
+        PingRules.PulseStrength(1f).Should().Be(0f);
+    }
+
+    [TestMethod]
+    public void FarRingKeepsItsSizeOnScreen()
+    {
+        float near = PingRules.PulseDiameter(1f, PingRules.PULSE_REFERENCE_DISTANCE);
+        PingRules.PulseDiameter(1f, 1f).Should().Be(near, "up close it has its size in metres");
+        PingRules.PulseDiameter(1f, PingRules.PULSE_REFERENCE_DISTANCE * 4f).Should().BeApproximately(near * 4f, 0.001f);
+    }
+
+    [TestMethod]
+    public void SoundPlaysTowardThePing_CloseToTheListener()
+    {
+        PingRules.SoundDistanceFromListener(2f).Should().Be(2f, "a close ping sounds from where it is");
+        PingRules.SoundDistanceFromListener(200f).Should().Be(PingRules.SOUND_DISTANCE, "a far one from its side, still heard");
+    }
+
+    [TestMethod]
+    public void SoundIsSoft_SofterFarAway_LouderForDanger()
+    {
+        foreach (PingKind kind in new[] { PingKind.ComeHere, PingKind.Look, PingKind.Danger })
+        {
+            PingRules.SoundVolume(kind, 0f).Should().BeLessThanOrEqualTo(0.6f, "soft");
+            PingRules.SoundVolume(kind, PingRules.SOUND_FAR_DISTANCE).Should().BeLessThan(PingRules.SoundVolume(kind, 0f));
+            PingRules.SoundVolume(kind, PingRules.SOUND_FAR_DISTANCE * 2f).Should().Be(PingRules.SoundVolume(kind, PingRules.SOUND_FAR_DISTANCE));
+        }
+        PingRules.SoundVolume(PingKind.Danger, 50f).Should().BeGreaterThan(PingRules.SoundVolume(PingKind.Look, 50f));
+    }
 }
