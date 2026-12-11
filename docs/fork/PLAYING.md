@@ -76,7 +76,9 @@ list your two names, e.g. `"Alice,Bob"`). If a partner stops playing for good, a
   the item's icon at something to pick up, break or drill (10 s), "Look! *name*" at your partner, and otherwise a
   "Come here" beacon that stays until your partner gets there (at most 30 s). **H** always pings "Come here". Pings aim
   past your own Seamoth, Prawn suit or (at the helm) Cyclops. Up to 3 pings each, 250 m range; in caves and the deep a
-  ping only shows within about 50 m of its sender. Each game writes the text in its own language.
+  ping only shows within about 50 m of its sender. Each game writes the text in its own language. A ping also pulses in
+  the world, a ring and a glow in its colour (red for danger), and a soft ping sounds from its direction. A ping on a
+  creature, an item or your partner moves with it; once the item is picked up, the ping stays where it was.
 - **Hear your partner.** Eating and drinking within about 10 m when you're both in the same base or vehicle (or both
   outside), pain sounds within about 30 m, breathing from a tank within about 20 m. No alert, no marker.
 - **Their flare burns for you too**, also when it lands far from you.

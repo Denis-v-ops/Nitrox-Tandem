@@ -7,6 +7,7 @@ using Nitrox.Model.DataStructures.Unity;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.Packets;
 using NitroxClient.Communication.Abstract;
+using NitroxClient.Extensions;
 using NitroxClient.GameLogic;
 using NitroxClient.MonoBehaviours.Gui.InGame;
 using UnityEngine;
@@ -22,7 +23,6 @@ internal sealed class PlayerPingManager : MonoBehaviour
     internal const float MAX_PING_DISTANCE = 250f;
     private const float MIN_PING_COOLDOWN = 0.5f;
     private const int MAX_ACTIVE_PINGS = 3;
-    public const string PING_OK_SOUND = "event:/sub/cyclops/sonar";
     public const string PING_FAIL_SOUND = "event:/tools/divereel/breadcrum";
 
     private static PlayerPingManager instance = null!;
@@ -143,10 +143,15 @@ internal sealed class PlayerPingManager : MonoBehaviour
 
         PingKind kind = PingKind.ComeHere;
         TechType targetTechType = TechType.None;
+        GameObject? target = null;
         if (!comeHere)
         {
-            kind = PingTarget.Classify(entityHit, out targetTechType);
+            kind = PingTarget.Classify(entityHit, out targetTechType, out target);
         }
+        // The ping follows what it is on; the partner's game finds the same object by its id.
+        Transform? followTarget = target ? target.transform : null;
+        Vector3 followOffset = followTarget ? followTarget.InverseTransformPoint(position) : Vector3.zero;
+        NitroxId? targetId = target && target.TryGetNitroxId(out NitroxId? id) ? id : null;
 
         RemoveOldestIfFull(localPlayerPings);
 
@@ -155,13 +160,13 @@ internal sealed class PlayerPingManager : MonoBehaviour
         Color playerColor = localPlayer.PlayerSettings.PlayerColor.ToUnity();
         string label = BuildLabel(kind, localPlayer.PlayerName, targetTechType, FindPingedPlayerName(kind, targetTechType, position, sessionId));
 
-        PlayerPing newPing = PlayerPing.SpawnPlayerPing(kind, position, localPlayer.PlayerName, label, targetTechType, pingId, playerColor, IsAnyPartnerAt);
+        PlayerPing newPing = PlayerPing.SpawnPlayerPing(kind, position, localPlayer.PlayerName, label, targetTechType, pingId, playerColor, IsAnyPartnerAt, followTarget, followOffset);
         if (newPing)
         {
             localPlayerPings.Add(newPing);
         }
 
-        packetSender.Send(new PlayerPingCreated(sessionId, kind, targetTechType.ToDto(), position.ToDto(), pingId));
+        packetSender.Send(new PlayerPingCreated(sessionId, kind, targetTechType.ToDto(), position.ToDto(), pingId, targetId, followOffset.ToDto()));
     }
 
     public static void CreateRemotePing(PlayerPingCreated packet)
@@ -203,7 +208,11 @@ internal sealed class PlayerPingManager : MonoBehaviour
         TechType targetTechType = packet.TargetTechType.ToUnity();
         string label = BuildLabel(packet.Kind, senderName, targetTechType, FindPingedPlayerName(packet.Kind, targetTechType, position, packet.SessionId));
 
-        PlayerPing newPing = PlayerPing.SpawnPlayerPing(packet.Kind, position, senderName, label, targetTechType, packet.PingId, playerColor, IsLocalPlayerAt);
+        // This game's own copy of the target (a creature it may see elsewhere than the sender does), else the sender's spot.
+        Transform? followTarget = NitroxEntity.TryGetObjectFrom(packet.TargetId, out GameObject? target) ? target.transform : null;
+
+        PlayerPing newPing = PlayerPing.SpawnPlayerPing(packet.Kind, position, senderName, label, targetTechType, packet.PingId, playerColor, IsLocalPlayerAt, followTarget,
+                                                        packet.TargetOffset.ToUnity());
         if (newPing)
         {
             pings.Add(newPing);
@@ -288,6 +297,39 @@ internal sealed class PlayerPingManager : MonoBehaviour
     }
 
 #if DEBUG
+    /// <summary>Dev bridge (<c>call PlayerPingManager.IsSound3D event:/interface/ping</c>): whether FMOD places the event in 3D (null: no such event).</summary>
+    public static bool? IsSound3D(string eventPath)
+    {
+        if (FMODUWE.GetEventDescription(eventPath, out FMOD.Studio.EventDescription description) != FMOD.RESULT.OK)
+        {
+            return null;
+        }
+        description.is3D(out bool is3D);
+        return is3D;
+    }
+
+    /// <summary>Dev bridge (<c>call PlayerPingManager.LastSound</c>): the ping sound this game played last.</summary>
+    public static Dictionary<string, object?>? DescribeLastSound()
+    {
+        if (PlayerPing.LastSound is not { } sound)
+        {
+            return null;
+        }
+        return new Dictionary<string, object?>
+        {
+            ["path"] = sound.Path,
+            ["position"] = Round(sound.Position),
+            ["volume"] = Math.Round(sound.Volume, 2),
+            ["distanceToPing"] = Math.Round(sound.DistanceToPing, 1),
+            ["is3D"] = sound.Is3D
+        };
+    }
+
+    private static double[] Round(Vector3 vector)
+    {
+        return [Math.Round(vector.x, 1), Math.Round(vector.y, 1), Math.Round(vector.z, 1)];
+    }
+
     /// <summary>
     ///     Dev bridge (<c>call PlayerPingManager.Describe</c>): every player ping in this game and what its marker shows.
     /// </summary>
@@ -313,7 +355,17 @@ internal sealed class PlayerPingManager : MonoBehaviour
                 ["targetTechType"] = ping.TargetTechType.ToString(),
                 ["label"] = pingInstance ? pingInstance.GetLabel() : null,
                 ["pingType"] = pingInstance ? pingInstance.pingType.ToString() : null,
-                ["position"] = new[] { Math.Round(ping.transform.position.x, 1), Math.Round(ping.transform.position.y, 1), Math.Round(ping.transform.position.z, 1) },
+                ["position"] = Round(ping.transform.position),
+                ["following"] = ping.FollowTarget ? ping.FollowTarget.name : null,
+                ["followingId"] = ping.FollowTarget && ping.FollowTarget.gameObject.TryGetNitroxId(out NitroxId? followingId) ? followingId.ToString() : null,
+                ["pulsePeriod"] = ping.Pulse ? Math.Round(ping.Pulse.Period, 2) : null,
+                ["ringShown"] = ping.Pulse && ping.Pulse.RingImage && ping.Pulse.RingImage.gameObject.activeInHierarchy,
+                ["ringShader"] = ping.Pulse && ping.Pulse.RingImage && ping.Pulse.RingImage.materialForRendering ? ping.Pulse.RingImage.materialForRendering.shader.name : null,
+                ["ringSprite"] = ping.Pulse && ping.Pulse.RingImage && ping.Pulse.RingImage.sprite ? ping.Pulse.RingImage.sprite.name : null,
+                ["ringColor"] = ping.Pulse && ping.Pulse.RingImage ? ColorUtility.ToHtmlStringRGB(ping.Pulse.RingImage.color) : null,
+                ["ringDiameter"] = ping.Pulse && ping.Pulse.RingImage ? Math.Round(ping.Pulse.RingImage.rectTransform.rect.width * ping.Pulse.RingImage.transform.lossyScale.x, 2) : null,
+                ["lightOn"] = ping.Pulse && ping.Pulse.PulseLight && ping.Pulse.PulseLight.enabled,
+                ["lightColor"] = ping.Pulse && ping.Pulse.PulseLight ? ColorUtility.ToHtmlStringRGB(ping.Pulse.PulseLight.color) : null,
                 ["age"] = Math.Round(Time.time - ping.SpawnTime, 1),
                 ["lifetime"] = ping.Lifetime,
                 ["expectedIcon"] = ping.Icon ? ping.Icon.name : null,

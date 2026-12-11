@@ -65,7 +65,7 @@ stops playing for good, an admin can let a single beat through (`storygate relea
 - **The deep cuts the line:** in caves, the Lost River, the lava zones, alien facilities and below 300 m the signal
   drops to a flickering "last contact". Beacons and scanner rooms relay it.
 - **Context pings** (middle mouse button): "Danger!" at a hunting creature, the item's icon at a resource, otherwise
-  "Come here".
+  "Come here". A ping pulses in the world, follows a creature that swims off, and sounds softly from its side.
 - **Hear your partner:** their eating and drinking, pain and breathing come from their body, close by only.
 - **Their flare burns in your game too.**
 - **Your own firsts:** the PDA describes a new place when *you* get there, not when your partner does across the map.

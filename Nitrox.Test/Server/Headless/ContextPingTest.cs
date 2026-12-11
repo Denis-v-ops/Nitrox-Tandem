@@ -9,7 +9,7 @@ using Nitrox.Test.Helper.Headless;
 namespace Nitrox.Test.Server.Headless;
 
 /// <summary>
-///     COOP_FEATURES_SPEC F2: the server relays a context ping with its kind and target to the partner, and nothing back to
+///     COOP_FEATURES_SPEC F2: the server relays a context ping with its kind, target and the target's id (the ping follows it) to the partner, and nothing back to
 ///     the sender (L2, real server and protocol).
 /// </summary>
 [TestClass]
@@ -26,17 +26,22 @@ public class ContextPingTest
         NitroxVector3 position = new(52, -31, 47);
         NitroxId dangerId = new();
         NitroxId lookId = new();
-        alice.Send(new PlayerPingCreated(alice.SessionId, PingKind.Danger, new NitroxTechType("Stalker"), position, dangerId));
-        alice.Send(new PlayerPingCreated(alice.SessionId, PingKind.Look, new NitroxTechType("Titanium"), position, lookId));
+        NitroxId stalkerId = new();
+        NitroxVector3 offset = new(0.5f, 1.25f, -2f);
+        alice.Send(new PlayerPingCreated(alice.SessionId, PingKind.Danger, new NitroxTechType("Stalker"), position, dangerId, stalkerId, offset));
+        alice.Send(new PlayerPingCreated(alice.SessionId, PingKind.Look, new NitroxTechType("Titanium"), position, lookId, null, NitroxVector3.Zero));
 
         PlayerPingCreated danger = await bob.WaitForAsync<PlayerPingCreated>(ping => ping.PingId == dangerId);
         danger.SessionId.Should().Be(alice.SessionId);
         danger.Kind.Should().Be(PingKind.Danger);
         danger.TargetTechType.Should().Be(new NitroxTechType("Stalker"));
         danger.Position.Should().Be(position);
+        danger.TargetId.Should().Be(stalkerId, "Bob's game follows its own copy of the Stalker");
+        danger.TargetOffset.Should().Be(offset);
         PlayerPingCreated look = await bob.WaitForAsync<PlayerPingCreated>(ping => ping.PingId == lookId);
         look.Kind.Should().Be(PingKind.Look);
         look.TargetTechType.Should().Be(new NitroxTechType("Titanium"));
+        look.TargetId.Should().BeNull();
 
         // A reply that always comes, sent after the pings: once it's here, the server has processed both pings.
         AbsoluteEntityCell cell = new(position, 0);
