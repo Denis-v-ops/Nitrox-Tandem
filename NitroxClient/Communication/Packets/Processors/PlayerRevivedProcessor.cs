@@ -13,7 +13,7 @@ internal sealed class PlayerRevivedProcessor(RescueWindow rescueWindow) : IClien
 
     public Task Process(ClientProcessorContext context, PlayerRevived packet)
     {
-        rescueWindow.OnRevived(packet.PlayerId, packet.Health);
+        rescueWindow.OnRevived(packet.PlayerId, packet.RescuerId, packet.Health);
         return Task.CompletedTask;
     }
 }

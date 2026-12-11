@@ -891,9 +891,9 @@ fire puts the player down like any other damage (decided 2026-11-03, §11).
   revived: `speed` 1, the clip ends and the body gets up. `RemotePlayer.IsPoseLocked` (only `IsDowned` today) replaces
   the `UpdatePlayerAnimations = true` assignments, so #2859's cinematic lock folds into that test. **Deviation from A2:**
   `UpdatePosition` isn't skipped while down: the body must follow a pushed-out pilot and a moved body. Arm writes
-  (`SetArmState`, R2b) aren't blocked: the animator is stopped, and the arms must be right after a revive. The weak pain
-  sound (`pain_no_tank_light`) plays from the body every 4 s through D1's `RemotePlayerSounds.PlayPain`. The held light
-  stays drawn (D6): nothing holsters it.
+  (`SetArmState`, R2b) aren't blocked: the animator is stopped, and the arms must be right after a revive. ~~The weak pain
+  sound (`pain_no_tank_light`) plays from the body every 4 s through D1's `RemotePlayerSounds.PlayPain`.~~ Removed
+  2026-12-11 (see D3, "Who is down, for each player"). The held light stays drawn (D6): nothing holsters it.
 - **Tests:** L1 `RescueRulesTest`, `DownedRulesTest`; L2 `RescueWindowTest` (7 tests: the window runs out, revive only
   from a partner who can reach a downed target, the kit used up for everyone, nobody up / everyone down / the last one
   up leaves, death and "died while down", escalation 60/30/none with sleep and 15 min resets and the option off, paused
@@ -1578,7 +1578,7 @@ These items balance the helps in §6 and §7 (principles 2–4). Most are small:
   no pain and the loop stops (she still breathes). Negative control: the A0 probe, same steps without D1: nothing on
   her body in Bob's game.
 - **Open:** how it sounds (windowed, with sound; windowless games are muted): volume, and the 2D breathing. Bubbles stay
-  2D (unchanged). The downed sound (T1, through `PlayPain`).
+  2D (unchanged). The downed sound (T1, through `PlayPain`) was removed on 2026-12-11 (D3, "Who is down, for each player").
 
 ### D2: The deep cuts the line (M) — done 2026-11-02 (branch `feat/2-d2-deep-cuts-line`)
 - **Goal:** the partner's signal works in open water and drops to a **last contact** in caves, below 300 m, in the Lost
@@ -1721,6 +1721,46 @@ These items balance the helps in §6 and §7 (principles 2–4). Most are small:
     the pulse put it on her; pulses at 3.8, 8.8 and 14.1 s; the ping played with each pulse; after the window ran out
     the marker went back to the normal rule.
   - **Needs a windowed check:** the red marker and its brightness on screen, the ping's volume.
+- **Who is down, for each player (proposed 2026-12-11, branch `feat/downed-clarity`).** Playtest feedback: when one of
+  the two was down, "the same sound plays for both of them", and neither could tell who was down or where the other
+  was. Likely cause (H: read from the code, not heard; which sound the players meant isn't known): the only sound tied
+  to a downed partner was the game's own player pain voice (`pain_no_tank_light`), played from the body every 4 s
+  (T1/D1). The pain events are 2D (read in game 2026-12-11 with `sounds describe`: `Pain`, `Pain_no_tank`,
+  `pain_no_tank_light` all `is3D` false), so it played without a direction and sounded like your own character being hurt. The rescuer got no message, and
+  the downed player nothing about the partner. Proposed, for the players to confirm or veto (the body's silence, the help
+  marker through D2 and over Off and the PDA toggle are design choices, not their decisions). D1's pain on ordinary
+  damage is unchanged: a partner who is hurt still grunts in your game. Each role gets its own cues:
+  - **The rescuer:** no pain voice from the body (`DownedPose` makes no sound). A message "Alice is down! 85 m away ·
+    42 s to reach them" (`Nitrox_RescuePartnerDown`, `Log.InGame`), and the first pulse is a burst of 3 pings
+    (`PartnerSignal.ALERT_PINGS`, 0.18 s apart), then one per pulse as before.
+  - **The downed player:** their world should sound muffled while down (FMOD `snapshot:/LOWPASS`, unheard (H): if it is
+    the game's own underwater filter, a second instance may change nothing). Started once the down is recorded and the
+    server asked (never throws), stopped by every way out: revive, death, a new session,
+    `Multiplayer.OnAfterMultiplayerEnd`. Their countdown names the nearest
+    partner who is up and how far away they are ("You're down · 42 s · Bob is 85 m away", `DownedRules.NearestHelper`).
+    Partners who are up show as **"help"** markers (`HelpRule`, after `DistressRule`): live, at full strength, in every
+    mode and through interference (D2). No edge: a downed player can't move or act. They keep the partner's colour, so
+    red still means "someone is down".
+  - **The marker itself:** the game draws markers at 0.5 alpha at most, small at the screen edge, with the label and
+    distance only while looked at. Distress and help markers are drawn at full alpha, full size at the edge (where the
+    game's arrow points the way), with label and distance always on, and a short pop with each pulse
+    (`PartnerMarkerEmphasis`, applied in a Postfix on `uGUI_Pings.UpdatePings`). They show even if the partner's marker is
+    switched off in the PDA (the `visible` field only, put back afterwards; `SetVisible` would be sent as a preference).
+  - **A revive:** "Bob revived you" / "You revived Alice" (a third player: "Bob revived Alice"), and the game's first aid
+    sound (`event:/player/use_first_aid`) in the revived player's game only.
+  - All new sounds are off Nitrox's sound whitelist, so they play only in the game that starts them.
+  - **Verified:** build; L1 (`PartnerSignalRulesTest`: help rule in every mode and through interference, a partner who is
+    down too stays red, emphasis only while someone is down, the pulse pop; `DownedRulesTest`: nearest helper); all 802
+    tests pass. `T1-RescueWindow.ps1` step 2 and the first revive now assert each side's cues (no pain from the body,
+    the message, 3 pings in Bob's game and none in Alice's, Alice muffled and Bob not, her countdown naming Bob, the help
+    marker; after the revive the messages, the first aid sound only in her game, both markers back). **L3 windowless
+    PASS (97 checks, 2026-12-11).** Read in game: `event:/interface/ping` is 3D (max 20 m; played at the camera, so it
+    has no direction either), `snapshot:/LOWPASS` resolves, `use_first_aid` is 2D. **Negative control not run** (not
+    enough free RAM for a second pair of games); by construction the new checks fail on `coop`: its body plays
+    `pain_no_tank_light` (the old step asserted at least one), and `LastAlert`, `DownedAudioOn`, `AlertPingsPlayed`,
+    `Emphasized` and the "help" rule don't exist there.
+  - **(H) needs ears, windowed:** what `snapshot:/LOWPASS` sounds like (picked by name), the burst's feel, the first aid
+    sound on a revive; how the full-strength marker looks at the screen edge.
 
 ### D4: Threat parity for the rest of the creatures (S probe, then fixes)
 - **Question:** does a creature that A's game simulates actually hurt B? If not, one player is close to immune and no

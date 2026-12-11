@@ -51,6 +51,18 @@ public class DownedRulesTest
     }
 
     [TestMethod]
+    public void TheCountdownNamesTheNearestPartnerWhoIsUp()
+    {
+        DownedRules.NearestHelper([]).Should().BeNull();
+        DownedRules.NearestHelper([new PartnerDistance("Bob", 85, false)]).Should().Be(new PartnerDistance("Bob", 85, false));
+        DownedRules.NearestHelper([new PartnerDistance("Bob", 85, false), new PartnerDistance("Carol", 20, true), new PartnerDistance("Dave", 40, false)])
+                   ?.Name.Should().Be("Dave", "Carol is closer but down too");
+        DownedRules.NearestHelper([new PartnerDistance("Carol", 20, true)]).Should().BeNull("nobody who is up");
+        DownedRules.Meters(84.6f).Should().Be(85);
+        DownedRules.Meters(-0.4f).Should().Be(0);
+    }
+
+    [TestMethod]
     public void ReviveHoldTimes()
     {
         DownedRules.ReviveSeconds(withKit: false).Should().Be(6);

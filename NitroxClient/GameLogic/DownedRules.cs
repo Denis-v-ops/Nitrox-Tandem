@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace NitroxClient.GameLogic;
 
@@ -11,6 +12,11 @@ namespace NitroxClient.GameLogic;
 /// <param name="OxygenAvailable">The player's oxygen (<c>Player.GetOxygenAvailable</c>).</param>
 /// <param name="SubDestroyed">The player's sub is being destroyed (the Cyclops explosion kills everyone aboard).</param>
 public readonly record struct DownedKillContext(bool FeatureOn, bool AlreadyDowned, float OxygenAvailable, bool SubDestroyed, DamageType DamageType);
+
+/// <summary>
+///     A partner as a downed player's countdown sees them: how far away, and whether they are down too.
+/// </summary>
+public readonly record struct PartnerDistance(string Name, float Distance, bool Downed);
 
 /// <summary>
 ///     The rescue window's rules on the game side (COOP_FEATURES_SPEC T1). The window's length is the server's
@@ -99,4 +105,25 @@ public static class DownedRules
     ///     The hold a revive needs.
     /// </summary>
     public static float ReviveSeconds(bool withKit) => withKit ? KIT_REVIVE_SECONDS : HAND_REVIVE_SECONDS;
+
+    /// <summary>
+    ///     The partner a downed player waits for, named in their countdown: the nearest one who is up, or null if nobody is.
+    /// </summary>
+    public static PartnerDistance? NearestHelper(IEnumerable<PartnerDistance> partners)
+    {
+        PartnerDistance? nearest = null;
+        foreach (PartnerDistance partner in partners)
+        {
+            if (!partner.Downed && (nearest is not { } best || partner.Distance < best.Distance))
+            {
+                nearest = partner;
+            }
+        }
+        return nearest;
+    }
+
+    /// <summary>
+    ///     A distance in whole metres, for the texts.
+    /// </summary>
+    public static int Meters(float distance) => Math.Max(0, (int)Math.Round(distance));
 }

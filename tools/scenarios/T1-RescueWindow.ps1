@@ -10,10 +10,15 @@
     1. Both a metre apart underwater in the shallows.
     2. 500 damage: Alice is alive at 1 health, invincible, input locked, can't interact, the fade and the countdown are
        on, the server's window is 60 s; her air keeps draining. Bob's game: her body is a downed partner, it collapses
-       and holds the pose (animator stopped in the Death layer), the weak pain sound plays from it, her marker turns
-       into the red distress call ("Alice, down, NN s").
+       and holds the pose (animator stopped in the Death layer), her marker turns into the red distress call ("Alice,
+       down, NN s").
+       Who is down is clear to each of them (proposed 2026-12-11): Bob gets "Alice is down! NN m away" and a burst of
+       three pings, and no pain voice from her body (it sounded like his own); Alice's world is muffled (a snapshot only
+       her game plays), her countdown names Bob and his distance, and Bob's marker shows live at full strength in her
+       game. Both distress and help markers are drawn at full strength.
     3. Bob holds for 3 s: nothing. Then 6.5 s: Alice is up with about 20 health, everything unlocked; her body gets up
-       and the marker is back to normal on Bob's game.
+       and the marker is back to normal on Bob's game. "Bob revived you" / "You revived Alice", the first aid sound in
+       her game only, her world no longer muffled, both markers back to normal.
     4. Second down: the window is 30 s. Bob carries a first aid kit and holds 2.5 s: Alice gets 50 health, the kit is
        gone from Bob's inventory and from the server.
     5. Third down: no window, Alice dies at once (vanilla death: respawn with full health, the death beacon).
@@ -109,6 +114,7 @@ try {
     }
     Start-ScenarioGames -Players $A, $B -SaveName $SaveName -NoLaunch:$NoLaunch -KeepSave
     $script:aliceId = (Get-State $A).playerId
+    $script:bobId = (Get-State $B).playerId
     Write-Host "  rescue: $(Invoke-Bridge 'server' 'rescue status' -AllowError)"
 
     Step 'Both underwater in the shallows, a metre apart; Alice without cheats' {
@@ -160,8 +166,24 @@ try {
         Assert-True ([bool]$held -and $anim.speed -eq 0 -and @($death.clips).Count -gt 0) 'her body collapsed and holds the pose (animator stopped in the Death layer)'
         Start-Sleep -Seconds 2
         Assert-True ((Invoke-BridgeJson $B "animator $aliceId")[0].speed -eq 0) 'still lying 2 s later'
+        # Who is down, for each of them (proposed 2026-12-11). Her body's pain voice every 4 s sounded like Bob's own
         $pain = @(Invoke-BridgeJson $B 'sounds 15 pain_no_tank_light' | Where-Object { $_ -and $_.remotePlayer })
-        Assert-True ($pain.Count -ge 1) "the weak pain sound plays from her body ($($pain.Count) times)"
+        Assert-Equal 0 $pain.Count "Bob's game: no pain voice from her body while she is down"
+        $alert = Get-Value $B 'RescueWindow.LastAlert'
+        Assert-True ($alert -match '^Alice is down! \d+ m away .+ \d+ s') "Bob's game says who is down and where ('$alert')"
+        $alarm = Wait-Until { $n = [int](Get-Signal 'AlertPingsPlayed'); if ($n -ge 3) { $n } } -TimeoutSeconds 3 -IntervalSeconds 0.25
+        Assert-True ([bool]$alarm) "and sounds the alarm: a burst of 3 pings ($(Get-Signal 'AlertPingsPlayed'))"
+        $bobPings = @(Invoke-BridgeJson $B 'sounds 15 interface/ping' | Where-Object { $_ })
+        Assert-True ($bobPings.Count -ge 3) "the pings started in Bob's game ($($bobPings.Count))"
+        $alicePings = @(Invoke-BridgeJson $A 'sounds 15 interface/ping' | Where-Object { $_ })
+        Assert-Equal 0 $alicePings.Count "Alice's game doesn't sound the alarm about herself"
+        Assert-Equal 'true' (Get-Value $A 'RescueWindow.DownedAudioOn') "Alice's world is muffled"
+        Assert-Equal 'false' (Get-Value $B 'RescueWindow.DownedAudioOn') "Bob's isn't"
+        Assert-True ((Get-Value $A 'RescueWindow.LastCountdown') -match 'Bob is \d+ m away') "her countdown names Bob and how far he is ('$(Get-Value $A 'RescueWindow.LastCountdown')')"
+        Assert-Equal 'help' (Get-Value $A "$bobId PartnerSignal.Rule") "her game shows Bob's marker as help"
+        Assert-Equal 'false' (Get-Value $A "$bobId PartnerSignal.Frozen") 'live, not pulsed'
+        Assert-Equal 'true' (Get-Value $A "$bobId PartnerSignal.Emphasized") 'at full strength'
+        Assert-Equal 'true' (Get-Signal 'Emphasized') "Bob's game draws her distress marker at full strength"
         Assert-Equal 'distress' (Get-Signal 'Rule') 'her marker is the distress call'
         Assert-Equal 2 (Get-Signal 'ColorIndex') 'in the red marker colour'
         $label = Get-Signal 'Label'
@@ -186,6 +208,16 @@ try {
         Assert-BobSeesAliceUp
         Assert-True ((Invoke-BridgeJson $B "animator $aliceId")[0].speed -eq 1) 'her body moves again'
         Assert-True ((Get-Signal 'ColorIndex') -ne '2') "the marker has its own colour again ($(Get-Signal 'ColorIndex'))"
+        Assert-Equal 'Bob revived you' (Get-Value $A 'RescueWindow.LastAlert') 'Alice is told who revived her'
+        Assert-Equal 'You revived Alice' (Get-Value $B 'RescueWindow.LastAlert') 'Bob is told he did'
+        Assert-Equal 'false' (Get-Value $A 'RescueWindow.DownedAudioOn') "Alice's world isn't muffled any more"
+        $aid = @(Invoke-BridgeJson $A 'sounds 10 use_first_aid' | Where-Object { $_ })
+        Assert-True ($aid.Count -ge 1) "the first aid sound in Alice's game ($($aid.Count))"
+        Assert-Equal 0 @(Invoke-BridgeJson $B 'sounds 10 use_first_aid' | Where-Object { $_ }).Count "and not in Bob's"
+        $bobRule = Wait-Until { $r = Get-Value $A "$bobId PartnerSignal.Rule"; if ($r -ne 'help') { $r } } -TimeoutSeconds 3 -IntervalSeconds 0.25
+        Assert-True ([bool]$bobRule) "Alice's game: Bob's marker is back to normal ($bobRule)"
+        Assert-Equal 'false' (Get-Value $A "$bobId PartnerSignal.Emphasized") 'not drawn at full strength any more'
+        Assert-Equal 'false' (Get-Signal 'Emphasized') "nor her marker in Bob's game"
     }
 
     Step 'Second down: a 30 s window. Bob carries a first aid kit and revives her in 2.5 s: 50 health, the kit is used up' {
