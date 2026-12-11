@@ -101,6 +101,30 @@ public class WorldServiceSaveLoadTest
     }
 
     [TestMethod]
+    public void BulkheadDoorsSurviveSaveAndLoad_NextToTheFloodLevels()
+    {
+        // FIX_SPEC S20: each base door has its own entity under the base, which keeps its flood levels in its own metadata
+        BuildEntity baseEntity = CreateBase();
+        baseEntity.Metadata = new BaseFloodMetadata(new NitroxInt3(3, 1, 3), [0f, 0.5f, 0f, 0f, 0f, 0f, 0f, 0f, 0f]);
+        BulkheadDoorEntity open = new(new NitroxId(), baseEntity.Id, new NitroxBaseFace(new NitroxInt3(1, 0, 0), 2), new BulkheadDoorMetadata(true));
+        BulkheadDoorEntity closed = new(new NitroxId(), baseEntity.Id, new NitroxBaseFace(new NitroxInt3(1, 0, 1), 3), new BulkheadDoorMetadata(false));
+        baseEntity.ChildEntities.Add(open);
+        baseEntity.ChildEntities.Add(closed);
+
+        EntityRegistry loaded = SaveLoadRoundTrip.AssertSurvivesSaveAndLoad(baseEntity);
+
+        loaded.TryGetEntityById(baseEntity.Id, out BuildEntity loadedBase).Should().BeTrue();
+        loadedBase.Metadata.Should().BeOfType<BaseFloodMetadata>().Which.CellWaterLevels.Should().HaveCount(9);
+        loadedBase.ChildEntities.OfType<BulkheadDoorEntity>().Should().HaveCount(2);
+        loaded.TryGetEntityById(open.Id, out BulkheadDoorEntity loadedOpen).Should().BeTrue();
+        loadedOpen.Face.Should().Be(open.Face);
+        loadedOpen.Metadata.Should().BeOfType<BulkheadDoorMetadata>().Which.Opened.Should().BeTrue();
+        loaded.TryGetEntityById(closed.Id, out BulkheadDoorEntity loadedClosed).Should().BeTrue();
+        loadedClosed.Face.Should().Be(closed.Face);
+        ((BulkheadDoorMetadata)loadedClosed.Metadata).Opened.Should().BeFalse();
+    }
+
+    [TestMethod]
     public void BasePowerSurvivesSaveAndLoad()
     {
         // COOP_FEATURES_SPEC B3 (#1811): the charge of each power source, as the base's lock holder sends it (BasePowerSync)
