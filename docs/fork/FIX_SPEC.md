@@ -1390,6 +1390,39 @@ reformatted to a file-scoped namespace; the `UpdateOvershield` change below is t
   unchanged. **The count check doesn't show (d):** the same run without the guard passed too (the race didn't happen).
   (a), (b), (c) and the per-frame douse rate path were not run in game; only the one-shot douse was.
 
+
+---
+
+## S22: Water filtration timers start over after a restart
+
+The idea is from Nitrox-AI (`FiltrationMachineMetadata`); its producer logic is not taken. Branch `fix/filtration-timers`.
+
+**Cause (confirmed, Nitrox code and decompiled 83031):** `FiltrationMachine.timeRemainingWater`/`timeRemainingSalt`
+(840/420 s at the start, -1 when stopped) only live in each game. Nitrox never saved them, so a restart or both players
+rejoining started every running item over: up to 14 minutes of filtering lost.
+
+**Fix:**
+- New `FiltrationMachineMetadata` (tag 98): the two timers on the machine's entity, which carried no metadata before.
+- Coop's S7 producer stays: every game runs the timers, only the game holding the base's lock makes the items
+  (`BaseModuleSimulation`, `FiltrationMachine_Spawn_Patch`). `FiltrationTimerSync` (`FiltrationMachine_UpdateFiltering_Patch`,
+  once a second) sends the producer's timers at once when one starts, stops or starts over, otherwise when they changed and
+  the last send is `BasePowerSync.MIN_INTERVAL_SECONDS` (5 s) old; not before the initial sync or during a base resync.
+  The other games overwrite theirs (`FiltrationMachineMetadataProcessor`), also on spawn, which comes before the
+  machine's `DelayedStart` (it only starts a timer that isn't running).
+- Server: one case in `EntityMetadataUpdateProcessor`, `IsPowerProducer` (the lock on the machine's base), timers capped
+  to 840/420 and at least -1 (`FiltrationMachineMetadata.Capped`).
+- Fixed `FiltrationMachine_Spawn_Patch`'s comment that said base power isn't synced (it is since B3).
+- **Save format: one-way.** A world saved with a filtration machine's timers has a `FiltrationMachineMetadata` that a
+  build without it can't load. Saves are JSON keyed by type name, so older worlds load unchanged (machines start with no
+  stored timers, as before).
+
+**Automated check:**
+- L1 `FiltrationTimerSyncTest` (when to send), `FiltrationMachineMetadataTest` (the cap).
+- L2 `FiltrationTimersTest`: the lock holder's timers are stored, capped and relayed, another player's are not; they
+  survive a restart and reach a late joiner. Fails with the server case removed.
+- L3 `S7-FiltrationNoOverflow.ps1`, extended: with only the new producer in the game, a water is taken out at normal
+  speed and its timer set to 300 s; the server stores it; after the restart both games go on from it.
+
 ---
 
 ## After the top 10 (Tier 1, in rough order)
@@ -1495,3 +1528,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-12-06 | Merge check | `coop` with S13b, S18, S19, COOP_FEATURES_SPEC T3 worn gear and T6 merged: `dotnet test` 797 pass, 13 skipped. Windowless `run-suite`: S6 PASS (14), S13 PASS (63, rejoin included), S18 PASS (59), S19 PASS (70), T3 GiveToGearedPartner PASS (71), T4 PASS (56), T6 PASS (40), T3 HandItemsOver 36 of 37 (the given flashlight's battery reads 99.1 % in both games vs 100 % on the server after the restart; fails the same on `coop` before these merges). Windowed S13b PASS (23). | Not run: the rest of the suite |
 | 2026-12-11 | S20 (new) | Branch `fix/bulkhead-door-base-stopgap`. Stopgap: `BulkheadDoor_SetState_Patch` skips doors whose entity is a `Base`; the server refuses `BulkheadDoorMetadata` on a `BuildEntity` and drops one stored on a base at load; the client ignores one on a `Base`. Base doors no longer sync to the partner until the proper fix. No save-format change. | `dotnet build`, `dotnet test`. L2 `BulkheadDoorOnBaseTest` (2 tests) pass; both fail with the server changes reverted. Not checked in game: the patch no longer sending (client side). |
 | 2026-12-11 | S21 (new) | Branch `fix/cyclops-fire-small-fixes`, ported by hand from Nitrox-AI. a: the fire spawner destroys a put-out fire still lingering at the node instead of taking it over. b: `Fires.Douse` puts a fire out only once. c: `Fires.ForgetPlayer` on disconnect. d: `CreatePoint` waits while entities spawn; `UpdateOvershield` keeps calling it (MULTINAUGHTICA_SPEC's parked item decided: kept), now in the game's order (upstream's final #2881). e: the server keeps and relays a breach's health only when it rose, and the client ignores a lower one. No save-format change. | `dotnet build`, `dotnet test`. L1 `FiresTest`, `CyclopsDamagePointMetadataTest`. L2 `CyclopsBreachWeldTest` (stale weld, re-opened breach, doused fire): the weld test fails with the server rule reverted; the doused-fire test passes on coop too (no bug there). **L3 `S1-CyclopsDamagePersists.ps1` windowless: PASS, 89 checks** (2 fires, 4 points; partial douse reached Alice, a fire put out stayed out after the restart, point count 3 → 3). Negative control for d (guard removed): also PASS (80 checks, 2 → 2), so d is unproven in game. Not run in game: a, b, c, the per-frame douse rate. |
+| 2026-12-11 | S22 (new) | Branch `fix/filtration-timers`. `FiltrationMachineMetadata` (tag 98) with the water and salt timers; `FiltrationTimerSync` sends the producer's (base lock holder, S7) on start, stop, restart and every 5 s; the other games overwrite theirs; the server keeps only the lock holder's, capped to 840/420. Stale comment in `FiltrationMachine_Spawn_Patch` fixed. **One-way save change** (new metadata type). | `dotnet build`, `dotnet test` 823 pass. L1 `FiltrationTimerSyncTest`, `FiltrationMachineMetadataTest`. L2 `FiltrationTimersTest` (fails with the server case removed). **L3 `S7-FiltrationNoOverflow.ps1` windowless: PASS, 42 checks**: server stored 299 s, after the restart Alice 295 s and Bob 297 s (not 840). Not run in game: the live relay to the partner's game while both are in (L2 covers the server relay); a timer that stops for lack of power. |

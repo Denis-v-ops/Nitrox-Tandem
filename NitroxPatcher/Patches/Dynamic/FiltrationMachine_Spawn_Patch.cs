@@ -13,7 +13,9 @@ namespace NitroxPatcher.Patches.Dynamic;
 /// <c>FiltrationMachine.Spawn</c> (game 83031) checks for room in this game's copy of the container, instantiates the
 /// prefab, calls <c>Pickupable.Pickup(false)</c> and <c>container.UnsafeAdd</c>. <c>UpdateFiltering</c>, the
 /// <c>DelayedStart</c> and the <c>filterwater</c>/<c>filtersalt</c> console commands all go through it. The timers keep
-/// running in every game (they also draw the base's power, which isn't synced), only the item creation is skipped.
+/// running in every game, only the item creation is skipped. They draw this game's copy of the base's power, which the
+/// producer's value then overwrites (<see cref="BasePowerSync"/>, COOP_FEATURES_SPEC B3), and the producer's timers
+/// overwrite theirs (<see cref="FiltrationTimerSync"/>, FIX_SPEC S22).
 /// </remarks>
 public sealed partial class FiltrationMachine_Spawn_Patch : NitroxPatch, IDynamicPatch
 {
