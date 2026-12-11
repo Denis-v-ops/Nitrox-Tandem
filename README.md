@@ -109,6 +109,8 @@ fork).
 - Cyclops damage, leaks and fires are saved and shared, so no phantom explosions or leaks that come back
   ([#2220](https://github.com/SubnauticaNitrox/Nitrox/issues/2220), [#2230](https://github.com/SubnauticaNitrox/Nitrox/issues/2230)).
 - A Cyclops destroyed by damage no longer blows up early in the partner's game.
+- Two players welding one Cyclops breach no longer undo each other's work, and a partner who leaves while spraying an
+  extinguisher no longer keeps shrinking your fires.
 - The Cyclops drives smoothly for the passenger: no lagging behind, no snapping back when the helm changes hands
   ([#2379](https://github.com/SubnauticaNitrox/Nitrox/issues/2379)). A passenger who rejoins is back inside.
 - No more "swimming" inside the Cyclops or dry alien rooms ([#2712](https://github.com/SubnauticaNitrox/Nitrox/issues/2712)).

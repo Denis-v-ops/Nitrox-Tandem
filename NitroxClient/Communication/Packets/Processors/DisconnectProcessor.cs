@@ -6,16 +6,18 @@ using NitroxClient.GameLogic.HUD;
 
 namespace NitroxClient.Communication.Packets.Processors;
 
-internal sealed class DisconnectProcessor(PlayerManager remotePlayerManager, PlayerVitalsManager vitalsManager) : IClientPacketProcessor<Disconnect>
+internal sealed class DisconnectProcessor(PlayerManager remotePlayerManager, PlayerVitalsManager vitalsManager, Fires fires) : IClientPacketProcessor<Disconnect>
 {
     private readonly PlayerManager remotePlayerManager = remotePlayerManager;
     private readonly PlayerVitalsManager vitalsManager = vitalsManager;
+    private readonly Fires fires = fires;
 
     public Task Process(ClientProcessorContext context, Disconnect disconnect)
     {
         // TODO: don't remove right away... maybe grey out and start
         //      a coroutine to finally remove.
         vitalsManager.RemoveForPlayer(disconnect.SessionId);
+        fires.ForgetPlayer(disconnect.SessionId);
 
         Optional<RemotePlayer> remotePlayer = remotePlayerManager.Find(disconnect.SessionId);
         if (remotePlayer.HasValue)
