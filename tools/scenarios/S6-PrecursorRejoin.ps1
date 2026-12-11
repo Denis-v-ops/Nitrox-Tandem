@@ -18,7 +18,7 @@
        the open water. Without the CyclopsTriggerFilter patches the docking bay flips Alice's precursorOutOfWater and
        gives her the moon pool's water plane (Bob's body doesn't: it resolves to its own entity root).
 
-    7. FIX_SPEC S24 (-Terminal, or -TerminalOnly alone): the Quarantine Enforcement Platform's beach entry door
+    7. FIX_SPEC S24 (-SkipTerminal leaves it out, -TerminalOnly runs only it): the Quarantine Enforcement Platform's beach entry door
        (Precursor_Gun_BeachEntry_DoorTerminalsRoot, key PrecursorGunDoor; its purple tablet terminals are child entities
        of the root) is opened by the story (StoryGoalManager.OnGoalComplete in Alice's game, synced as a story goal): both
        games' terminals must be slotted. Then both rejoin (save, restart): both terminals must still be slotted. Without
@@ -30,8 +30,8 @@
 param([switch]$NoLaunch, [switch]$Keep, [string]$SaveName = 's6-precursor', [switch]$SkipCyclops,
     # Only the Cyclops part (steps 5-6).
     [switch]$CyclopsOnly,
-    # The tablet terminal part (step 7), after the others; -TerminalOnly runs only it
-    [switch]$Terminal, [switch]$TerminalOnly)
+    # The tablet terminal part (step 7) runs after the others; -TerminalOnly runs only it
+    [switch]$SkipTerminal, [switch]$TerminalOnly)
 
 . (Join-Path $PSScriptRoot 'ScenarioHelpers.ps1')
 $A = 'Alice'
@@ -101,7 +101,7 @@ function Get-TerminalSlotted {
     "$loaded"
 }
 
-if ($TerminalOnly) { $SkipCyclops = $true; $Terminal = $true }
+if ($TerminalOnly) { $SkipCyclops = $true; $SkipTerminal = $false }
 
 try {
     Start-ScenarioGames -Players $A, $B -SaveName $SaveName -NoLaunch:$NoLaunch
@@ -234,7 +234,7 @@ try {
         }
     }
 
-    if ($Terminal) {
+    if (-not $SkipTerminal) {
         Step 'The gun''s beach door opens by the story: both terminals slotted' {
             foreach ($player in $A, $B) { Invoke-Bridge $player "teleport $gunBeachDoor" | Out-Null }
             $found = Wait-Until { @(Invoke-BridgeJson $A 'find PrecursorKeyTerminal 20') | Where-Object { $_.position[1] -gt 0 } | Select-Object -First 1 } -TimeoutSeconds 90

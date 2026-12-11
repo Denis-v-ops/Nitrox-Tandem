@@ -16,6 +16,10 @@
          the base and the door states on the doors.
       4. Restart (save, close, start from the save; both players rejoin): door 1 open, door 2 closed in both games, the
          flood level where it was.
+      5. After the restart (the doors' entities came with the join, BulkheadDoorManager.LoadDoors): both games' doors have
+         the server's ids, Bob opens door 2 and Alice closes door 1 through their cinematics, and each reaches the other.
+         Not covered: a geometry rebuild after the doors got ids (a window placed from inside got its ghost but never
+         changed the base's faces windowless).
     A door whose cinematic doesn't finish windowless within 15 s is toggled with BulkheadDoor.SetState (logged).
 
     Starts a fresh world "s20-doors" and two games, unless -NoLaunch. Needs a Debug build. Run windowless
@@ -216,6 +220,18 @@ try {
             Write-Host "  $player`: flood total $water (before the restart $floodBefore)"
             Assert-True ($water -gt 0.1) "$player's base is still flooded after the restart ($water)"
         }
+    }
+
+    Step 'After the restart: the joined games know the doors, and each toggle reaches the other' {
+        $serverIds = @((Get-ServerDoors).Keys | Sort-Object)
+        foreach ($player in $A, $B) {
+            $ids = @(Get-Doors $player | ForEach-Object { "$($_.id)" } | Where-Object { $_ -match '^[0-9a-f-]{36}$' } | Sort-Object)
+            Assert-Equal ($serverIds -join ',') ($ids -join ',') "after the restart $player's doors have the server's ids"
+        }
+        Use-Door $B $door2 'Bob opens door 2 after the restart' | Out-Null
+        Assert-DoorStates 'opened after restart' $true $true
+        Use-Door $A $door1 'Alice closes door 1 after the restart' | Out-Null
+        Assert-DoorStates 'closed after restart' $false $true
     }
 
     Assert-True ($script:Fallbacks.Count -eq 0) "every door was toggled by its cinematic (fallbacks: $($script:Fallbacks -join ', '))"
