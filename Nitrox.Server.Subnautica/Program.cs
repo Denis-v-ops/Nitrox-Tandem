@@ -51,6 +51,7 @@ internal sealed class Program
                                            .Build();
         ServerStartOptions startOptions = new();
         configuration.Bind(startOptions);
+        ConsoleUnhandledErrorHandler.WaitForKey = !startOptions.IsEmbedded;
 
         if (startOptions.GamePath == null)
         {

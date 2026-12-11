@@ -1,4 +1,5 @@
-using LitJson;
+using System.Collections.Generic;
+using System.Text.Json;
 using Nitrox.Model.Helper;
 using Nitrox.Model.Subnautica.Packets;
 
@@ -37,8 +38,7 @@ public class SleepStatusUpdateProcessorTest
 
     private static string GetEnglish(string key)
     {
-        using StreamReader reader = new(Path.Combine(NitroxUser.AssetsPath, "LanguageFiles", "en.json"));
-        JsonData json = JsonMapper.ToObject(reader);
-        return (string)json[key];
+        Dictionary<string, string> json = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(NitroxUser.AssetsPath, "LanguageFiles", "en.json")))!;
+        return json[key];
     }
 }

@@ -191,7 +191,6 @@ namespace NitroxClient.MonoBehaviours
             gameObject.AddComponent<BuildingHandler>();
             gameObject.AddComponent<MovementBroadcaster>();
             gameObject.AddComponent<PlayerPingManager>();
-            gameObject.AddComponent<InvokeHelper>();
             VirtualCyclops.Initialize();
         }
 

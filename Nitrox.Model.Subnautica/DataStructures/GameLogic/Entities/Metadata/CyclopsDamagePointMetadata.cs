@@ -4,9 +4,12 @@ using BinaryPack.Attributes;
 
 namespace Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
 
-[Serializable] [DataContract]
+[Serializable, DataContract]
 public class CyclopsDamagePointMetadata : EntityMetadata
 {
+    [DataMember(Order = 1)]
+    public float Health { get; set; }
+
     [IgnoreConstructor]
     protected CyclopsDamagePointMetadata()
     {
@@ -18,9 +21,6 @@ public class CyclopsDamagePointMetadata : EntityMetadata
         Health = health;
     }
 
-    [DataMember(Order = 1)]
-    public float Health { get; set; }
-
     /// <summary>
     ///     Welding only raises a breach's health, until <c>CyclopsDamagePoint.OnRepair</c> closes it. A lower health from a
     ///     game is stale (two players welding one breach, an update still on its way) and would push the breach back in
@@ -31,6 +31,6 @@ public class CyclopsDamagePointMetadata : EntityMetadata
 
     public override string ToString()
     {
-        return $"[CyclopsDamagePointMetadata Health: {Health}]";
+        return $"[{nameof(CyclopsDamagePointMetadata)} Health: {Health}]";
     }
 }

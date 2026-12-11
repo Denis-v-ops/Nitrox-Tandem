@@ -1,4 +1,5 @@
-using LitJson;
+using System.Collections.Generic;
+using System.Text.Json;
 using Nitrox.Model.Helper;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.Packets;
@@ -74,8 +75,7 @@ public class StoryGatesTest
 
     private static Func<string, string> LoadEnglish()
     {
-        using StreamReader reader = new(Path.Combine(NitroxUser.AssetsPath, "LanguageFiles", "en.json"));
-        JsonData json = JsonMapper.ToObject(reader);
-        return key => (string)json[key];
+        Dictionary<string, string> json = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(NitroxUser.AssetsPath, "LanguageFiles", "en.json")))!;
+        return key => json[key];
     }
 }
