@@ -1498,6 +1498,29 @@ stored, so every spawn of a creature (a rejoin, a restart, both players coming b
 - L3 `D4-ThreatParity.ps1`, `crabsnake-AB`/`-BA` now check the grab: logged in the victim's game, and the bite hurts by
   the grab's extra damage too.
 
+
+---
+
+## S24: A story-opened door's tablet terminal offers an empty slot after a join
+
+Reproduced first, then ported from Nitrox-AI `fdf9162b` (its `PrecursorKeyTerminal_Start_Patch` postfix only). Branch
+`fix/tablet-terminal-after-join`. Not taken: Nitrox-AI's other `PrecursorKeyTerminal` and
+`PrecursorDisableGunTerminalArea` patches (a partner walking in would open the terminal in your game, which breaks the
+G1 story gate).
+
+**Cause (decompiled 83031 + reproduced):** `PrecursorGlobalKeyActivator.OnEnable` finds its door's goal complete and
+broadcasts `ToggleDoor`, which sets `PrecursorKeyTerminal.slotted` on the terminals under it. In multiplayer the
+terminals are child entities of the door's root (`PrefabPlaceholderEntity`, e.g. the Quarantine Enforcement Platform's
+`Precursor_Gun_BeachEntry_DoorTerminalsRoot`) and spawn after it, so they miss the message: after a join the door is
+open but its terminals offer the tablet slot again.
+
+**Fix:** `PrecursorKeyTerminal_Start_Patch` (Postfix): a terminal whose parent activator is already open in this game
+is slotted. Only this game's own door state counts.
+
+**Automated check:** L3 `S6-PrecursorRejoin.ps1 -Terminal` (or `-TerminalOnly`): Alice completes the gun beach door's
+key (`PrecursorGunDoor`) with `StoryGoalManager.OnGoalComplete` (synced as a story goal); both games' terminals become
+slotted; after both rejoin they must still be slotted. No L1/L2: it is all game-side.
+
 ---
 
 ## After the top 10 (Tier 1, in rough order)
@@ -1608,3 +1631,4 @@ See ISSUE_TRIAGE.md for the full verify list.
 | 2026-12-11 | Upstream sync | Branch `sync/upstream-2026-12` (from `coop`): merged `upstream/master` @ `582afb54` (14 commits, 2026-11-14 to 2026-12-09). First merged #2881's final head `bf317290` (three review commits after our `ebf88434`; drops `InvokeHelper`), so the upstream merge only had to resolve what is ours. Kept ours: the #2881 files where upstream's squash equals that head (we hold it plus S1/M1/T6 follow-ups), #2921's gun patch (S3/M2 already covers it, as a Prefix, and closes an open terminal), #2933's `PlayerPingManager` (M9 `PingAim` already skips own body, vehicle and helm Cyclops; upstream's `RaycastHelper` change merged, no fork caller). `MainWindow.axaml`: TANDEM header with Avalonia 12's `Auto` row. **#2914 (C# 15, net11.0) reverted** on top: decided 2026-12-11 to stay on .NET 10 (needs SDK 11 here and the .NET 11 runtime on both players' PCs); to take it, revert `Revert "C# 15 (#2914)"` and update the `net10.0` paths in `tools/` and `docs/fork/`. #2919 removed LitJson: `SleepStatusUpdateProcessorTest` and `StoryGatesTest` read `en.json` with System.Text.Json. ProtoInclude ids unchanged (92-96), no duplicates. `NetSdkVersion` is upstream's 11.0.0 (#2908): NU1903 on System.Text.Json 11.0.0 (GHSA-jhxf-6qff-p2jg; 11.0.1 exists) | `dotnet build Nitrox.slnx` 0 errors (DIMA001 + NU1903 warnings only); `dotnet test` 804 pass, 13 skipped. Release `Nitrox.Launcher -c Release -r win-x64`: 0 errors. A copy of the real save `DenSoph1` (written 2026-12-06 by `coop`) loads on the merged server: 241,492 entities, 189 story goals, no warnings; its re-save only adds T6's `LastCyclopsId`. `PlayerHeldItemChangedProcessor` (merged without conflict) keeps #2881's coroutine retry and R2b's `SetArmState`. Windowless `run-suite`: M9 PingAim PASS (45), T6 PASS (40). S1, S3, S9, S18, G1, M1, D1, F2 **not run**: refused for RAM (about 6 GB free, WSL held 12 GB), then the rig was taken. Launcher UI (Avalonia 12) not looked at |
 | 2026-12-11 | Upstream sync, merged | `sync/upstream-2026-12` merged into `coop` (with S20 to S23 and T1/D3 since the branch was cut). Conflicts only with S21: upstream's final #2881 moved `Fires.cs` to a file-scoped namespace and `CyclopsDamagePointMetadata.Health` to the top; took that layout and re-applied S21 (`GetRemoteDouseRate`, `SetRemoteDouseRate`, `ForgetPlayer`, extinguish once, `IsProgress`). ProtoInclude ids: no duplicates (EntityMetadata 92-96, 98, 99). | `dotnet build Nitrox.slnx` 0 errors (DIMA001 + NU1903 only); `dotnet test` 845 pass, 13 skipped (includes `FiresTest`, `CyclopsBreachWeldTest`). Windowless S1 **not run**: refused for RAM (8.5 GB free, needs about 10). |
 | 2026-12-11 | S20 proper fix | Branch `fix/bulkhead-door-entities`, ported from Nitrox-AI: `BulkheadDoorEntity` (`GlobalRootEntity` tag 60) per base door, `BulkheadDoorRegistered` with server and client processors, `BulkheadDoorManager`, their `BulkheadDoorMetadataProcessor` and `SetState` patch (replaces the stopgap's skip; the server rule and load cleanup stay), building hooks from `bdbf88c6` (child entities, spawn, resync, deconstruction). **One-way save change** (new entity type). | `dotnet build`, `dotnet test` 836 pass (one run had `StoryProgressTest.GunDisabled_DropsTheSunbeamRadioMessage` fail under rig load; 3/3 alone and the next full run pass). L1 `BulkheadDoorsSurviveSaveAndLoad_NextToTheFloodLevels`. L2 `BulkheadDoorEntityTest` (2 tests, both fail without the server storing the registration). **L3 `S20-BaseDoors.ps1` windowless: PASS, 49 checks**: four corridors and two bulkheads built through the builder; each door registered on its first use from either game; Bob closed door 1 through its cinematic with the exclusive lock, Alice reopened it right after (lock given back); the base flooded with `BaseFloodMetadata` kept on the base; after a restart door 1 open and door 2 closed in both games and the same water (0.88 before, about 1.0 after, still leaking). No door needed the `SetState` fallback. Not checked: deconstructing a bulkhead in game, bases merging, a resync, the cinematic seen on screen. |
+| 2026-12-11 | S24 (new) | Branch `fix/tablet-terminal-after-join`. Reproduced first: the Quarantine Enforcement Platform's beach entry door opened by its story goal (`PrecursorGunDoor`), then both players rejoin: its tablet terminals (child entities of the door root, spawned after its activator's `ToggleDoor` broadcast) offered the slot again. Ported Nitrox-AI `fdf9162b`'s `PrecursorKeyTerminal_Start_Patch` postfix only. No save-format change. | `dotnet build`, `dotnet test` 847 pass (`StoryProgressTest.GunDisabled_DropsTheSunbeamRadioMessage` failed in 2 of 4 full runs today, never alone: the test checks the radio queue right after `CompletedGoals`, which the processor fills first; pre-existing, M2). **L3 `S6-PrecursorRejoin.ps1 -TerminalOnly` windowless**: without the patch both games' terminals `slotted` false after the rejoin (reproduced); with it **PASS, 7 checks**. The rest of S6 not rerun (only wrapped in the `-TerminalOnly` switch). |
